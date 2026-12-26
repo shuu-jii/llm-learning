@@ -1,0 +1,2932 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM学習（3部構成）①LLMの仕組み ②LLM内部構造 ③ハルシネーションと対策</title>
+<style>
+  :root {
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --primary-light: #eff6ff;
+    --secondary: #0f172a;
+    --danger: #dc2626;
+    --danger-bg: #fef2f2;
+    --danger-border: #fca5a5;
+    --safe: #059669;
+    --safe-bg: #ecfdf5;
+    --safe-border: #6ee7b7;
+    --purple: #7c3aed;
+    --accent: #f59e0b;
+    --success: #10b981;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --border: #cbd5e1;
+    --text: #1e293b;
+    --muted: #64748b;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Meiryo", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    padding: 0 16px 32px;
+  }
+
+  .container {
+    max-width: 1160px;
+    margin: 0 auto;
+  }
+
+  /* 常に上部に固定表示される3部構成ナビゲーションバー */
+  .sticky-header-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    background-color: var(--bg);
+    padding: 12px 0 10px;
+  }
+
+  .top-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #1e293b;
+    padding: 12px 18px;
+    border-radius: 12px;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+    border: 1px solid #334155;
+  }
+
+  .top-nav-brand {
+    color: #f8fafc;
+    font-weight: bold;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    letter-spacing: 0.02em;
+  }
+
+  .top-nav-links {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .nav-tab-btn {
+    appearance: none;
+    border: 1.5px solid #475569;
+    color: #e2e8f0;
+    background: #0f172a;
+    padding: 8px 15px;
+    border-radius: 9px;
+    font-size: 0.88rem;
+    font-weight: bold;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .nav-tab-btn:hover {
+    border-color: #60a5fa;
+    color: #ffffff;
+    background: #1e3a8a;
+  }
+
+  .nav-tab-btn.current {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #60a5fa;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.45);
+  }
+
+  .save-html-btn {
+    appearance: none;
+    border: 1.5px solid #34d399;
+    color: #ffffff;
+    background: #059669;
+    padding: 8px 15px;
+    border-radius: 9px;
+    font-size: 0.88rem;
+    font-weight: bold;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .save-html-btn:hover {
+    background: #047857;
+    border-color: #6ee7b7;
+    transform: translateY(-1px);
+  }
+
+  .part-section {
+    display: none;
+  }
+
+  .part-section.active {
+    display: block;
+    animation: fadeInPart 0.2s ease;
+  }
+
+  @keyframes fadeInPart {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+  }
+
+  /* 共通：用語集＆学習まとめ＆確認テスト */
+  .edu-box-wrap {
+    margin-top: 24px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+
+  .edu-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  }
+
+  .edu-card h3 {
+    font-size: 1.02rem;
+    color: var(--secondary);
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid #f1f5f9;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .glossary-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .glossary-item {
+    background: #f8fafc;
+    border-left: 3px solid var(--primary);
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+  }
+
+  .glossary-item strong {
+    color: var(--primary-dark);
+    display: block;
+    margin-bottom: 2px;
+  }
+
+  .takeaway-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .takeaway-list li {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    color: #78350f;
+  }
+
+  .quiz-panel {
+    margin-top: 20px;
+    background: var(--card);
+    border: 2px solid #bfdbfe;
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.06);
+  }
+
+  .quiz-panel h3 {
+    font-size: 1.06rem;
+    color: #1e3a8a;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .quiz-q {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+
+  .quiz-q-title {
+    font-weight: bold;
+    font-size: 0.9rem;
+    color: var(--secondary);
+    margin-bottom: 8px;
+  }
+
+  .quiz-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .quiz-opt-btn {
+    text-align: left;
+    padding: 8px 12px;
+    border: 1.5px solid var(--border);
+    background: #fff;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .quiz-opt-btn:hover {
+    border-color: var(--primary);
+    background: #eff6ff;
+  }
+
+  .quiz-opt-btn.correct {
+    background: #ecfdf5;
+    border-color: #10b981;
+    color: #065f46;
+    font-weight: bold;
+  }
+
+  .quiz-opt-btn.wrong {
+    background: #fef2f2;
+    border-color: #ef4444;
+    color: #991b1b;
+  }
+
+  .quiz-feedback {
+    margin-top: 8px;
+    font-size: 0.83rem;
+    padding: 8px 10px;
+    border-radius: 6px;
+    display: none;
+  }
+
+  /* ===== 第1部 スタイル ===== */
+  .part1-scope header {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    color: #fff;
+    padding: 24px 30px;
+    border-radius: 16px;
+    margin-bottom: 22px;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.2);
+  }
+  .part1-scope header h1 {
+    font-size: 1.5rem;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .part1-scope .badge {
+    background: var(--primary);
+    color: #fff;
+    font-size: 0.75rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: bold;
+    letter-spacing: 0.05em;
+  }
+  .part1-scope .definition-box {
+    background: rgba(255, 255, 255, 0.1);
+    border-left: 4px solid var(--accent);
+    padding: 13px 18px;
+    border-radius: 8px;
+    font-size: 0.93rem;
+    margin-top: 10px;
+  }
+  .part1-scope .definition-box strong {
+    color: #fde68a;
+  }
+  .part1-scope .pipeline {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+  .part1-scope .step-card {
+    background: var(--card);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 15px;
+    transition: all 0.25s ease;
+  }
+  .part1-scope .step-card.active {
+    border-color: var(--primary);
+    background: #eff6ff;
+    transform: translateY(-3px);
+    box-shadow: 0 8px 16px -4px rgba(37, 99, 235, 0.15);
+  }
+  .part1-scope .step-num {
+    font-size: 0.74rem;
+    font-weight: bold;
+    color: var(--primary);
+    margin-bottom: 3px;
+  }
+  .part1-scope .step-title {
+    font-weight: bold;
+    font-size: 0.96rem;
+    margin-bottom: 3px;
+  }
+  .part1-scope .step-desc {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .part1-scope .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 20px;
+    margin-bottom: 22px;
+  }
+  .part1-scope .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  }
+  .part1-scope .panel h2 {
+    font-size: 1.12rem;
+    margin-bottom: 14px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .part1-scope .control-group {
+    margin-bottom: 16px;
+  }
+  .part1-scope .control-group label {
+    display: block;
+    font-weight: bold;
+    font-size: 0.88rem;
+    margin-bottom: 7px;
+    color: var(--secondary);
+  }
+  .part1-scope .btn-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .part1-scope .choice-btn {
+    padding: 7px 12px;
+    border: 1.5px solid var(--border);
+    background: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text);
+    transition: all 0.15s;
+  }
+  .part1-scope .choice-btn:hover {
+    border-color: var(--primary);
+    background: #f8fafc;
+  }
+  .part1-scope .choice-btn.selected {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+  }
+  .part1-scope .choice-btn.temp-selected {
+    background: var(--purple);
+    color: #fff;
+    border-color: var(--purple);
+  }
+  .part1-scope .sub-box {
+    background: #f1f5f9;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid #cbd5e1;
+  }
+  .part1-scope .sub-box.purple-tint {
+    background: #faf5ff;
+    border-color: #d8b4fe;
+  }
+  .part1-scope .sub-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .part1-scope .mini-badge {
+    font-size: 0.72rem;
+    background: #334155;
+    color: #fff;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: monospace;
+  }
+  .part1-scope .action-btn {
+    width: 100%;
+    padding: 13px;
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 1rem;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .part1-scope .action-btn:hover {
+    background: var(--primary-dark);
+  }
+  .part1-scope .action-btn:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
+  }
+  .part1-scope .prob-container {
+    background: #0f172a;
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 15px;
+    margin-bottom: 16px;
+    font-family: monospace;
+  }
+  .part1-scope .prob-header {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .part1-scope .prob-row {
+    display: flex;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 0.86rem;
+    padding: 4px 6px;
+    border-radius: 6px;
+    transition: background 0.2s;
+  }
+  .part1-scope .prob-row.chosen-rank {
+    background: rgba(16, 185, 129, 0.2);
+    border: 1px solid #10b981;
+  }
+  .part1-scope .prob-word {
+    width: 195px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #e2e8f0;
+  }
+  .part1-scope .prob-bar-bg {
+    flex: 1;
+    height: 13px;
+    background: #1e293b;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 0 10px;
+  }
+  .part1-scope .prob-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #3b82f6, #10b981);
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+  .part1-scope .prob-val {
+    width: 52px;
+    text-align: right;
+    color: #34d399;
+    font-weight: bold;
+  }
+  .part1-scope .dice-status {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #1e293b;
+    font-size: 0.8rem;
+    color: #fde68a;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .part1-scope .output-box {
+    background: #f8fafc;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 16px 16px;
+    min-height: 155px;
+    white-space: pre-wrap;
+    font-size: 0.94rem;
+    position: relative;
+  }
+  .part1-scope .output-tag {
+    position: absolute;
+    top: -11px;
+    right: 12px;
+    background: var(--success);
+    color: #fff;
+    font-size: 0.72rem;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-weight: bold;
+  }
+  .part1-scope .variant-tag {
+    position: absolute;
+    top: -11px;
+    left: 12px;
+    background: var(--purple);
+    color: #fff;
+    font-size: 0.72rem;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-weight: bold;
+  }
+  .part1-scope .cursor {
+    display: inline-block;
+    width: 8px;
+    height: 1.1em;
+    background: var(--primary);
+    vertical-align: middle;
+    animation: blink 0.8s infinite;
+  }
+  .part1-scope .next-step-inline {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed #cbd5e1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .part1-scope .next-step-inline span {
+    font-size: 0.82rem;
+    color: var(--muted);
+    font-weight: bold;
+  }
+  .part1-scope .btn-to-part2 {
+    appearance: none;
+    border: none;
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #ffffff;
+    padding: 10px 18px;
+    border-radius: 9px;
+    font-size: 0.92rem;
+    font-weight: bold;
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28);
+    transition: all 0.15s ease;
+  }
+  .part1-scope .btn-to-part2:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px rgba(37, 99, 235, 0.36);
+  }
+  .part1-scope .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+  .part1-scope .info-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 15px;
+  }
+  .part1-scope .info-card h3 {
+    font-size: 0.94rem;
+    color: var(--primary-dark);
+    margin-bottom: 6px;
+  }
+  .part1-scope .info-card p {
+    font-size: 0.83rem;
+    color: var(--muted);
+  }
+  .part1-scope .next-step-banner {
+    margin-top: 20px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .part1-scope .next-step-banner a {
+    background: var(--primary);
+    color: #fff;
+    text-decoration: none;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 0.88rem;
+  }
+
+  /* ===== 第2部 スタイル ===== */
+  .part2-scope header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #fff;
+    padding: 24px 30px;
+    border-radius: 16px;
+    margin-bottom: 22px;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);
+  }
+  .part2-scope header h1 {
+    font-size: 1.5rem;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .part2-scope .badge {
+    background: var(--accent);
+    color: #0f172a;
+    font-size: 0.78rem;
+    padding: 3px 12px;
+    border-radius: 999px;
+    font-weight: bold;
+  }
+  .part2-scope header p {
+    font-size: 0.93rem;
+    color: #e2e8f0;
+  }
+  .part2-scope .layout {
+    display: grid;
+    grid-template-columns: 375px 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+  .part2-scope .arch-column {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+  }
+  .part2-scope .arch-title {
+    font-size: 0.95rem;
+    font-weight: bold;
+    color: var(--secondary);
+    margin-bottom: 4px;
+    text-align: center;
+  }
+  .part2-scope .arch-subnote {
+    font-size: 0.75rem;
+    color: #475569;
+    background: #f1f5f9;
+    padding: 6px 10px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+  .part2-scope .layer-box {
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: #fff;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+  }
+  .part2-scope .layer-box:hover {
+    border-color: var(--primary);
+    transform: translateX(3px);
+  }
+  .part2-scope .layer-box.active {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
+  }
+  .part2-scope .layer-tag {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: bold;
+    padding: 2px 8px;
+    border-radius: 4px;
+    color: #fff;
+    margin-bottom: 4px;
+  }
+  .part2-scope .tag-input { background: #475569; }
+  .part2-scope .tag-embed { background: #0284c7; }
+  .part2-scope .tag-attn { background: #7c3aed; }
+  .part2-scope .tag-ffn { background: #d97706; }
+  .part2-scope .tag-out { background: #059669; }
+  .part2-scope .layer-name {
+    font-weight: bold;
+    font-size: 0.95rem;
+    color: var(--secondary);
+  }
+  .part2-scope .layer-sub {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .part2-scope .arrow-down {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 1.1rem;
+    margin: 4px 0;
+    font-weight: bold;
+  }
+  .part2-scope .transformer-wrapper {
+    border: 2px dashed #8b5cf6;
+    background: #faf5ff;
+    border-radius: 12px;
+    padding: 10px;
+    margin: 4px 0;
+  }
+  .part2-scope .transformer-label {
+    font-size: 0.74rem;
+    font-weight: bold;
+    color: #6d28d9;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .part2-scope .detail-column {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px;
+    box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+    min-height: 610px;
+  }
+  .part2-scope .sentence-switcher {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #f1f5f9;
+    padding: 10px 14px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .part2-scope .sentence-switcher span {
+    font-size: 0.85rem;
+    font-weight: bold;
+    color: var(--secondary);
+  }
+  .part2-scope .sent-btn {
+    padding: 6px 12px;
+    border: 1.5px solid var(--border);
+    background: #fff;
+    border-radius: 6px;
+    font-size: 0.84rem;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.15s;
+  }
+  .part2-scope .sent-btn:hover {
+    border-color: var(--secondary);
+  }
+  .part2-scope .sent-btn.selected {
+    background: var(--secondary);
+    color: #fff;
+    border-color: var(--secondary);
+  }
+  .part2-scope .stage-header {
+    border-bottom: 2px solid #f1f5f9;
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+  .part2-scope .analogy-pill {
+    display: inline-block;
+    background: #dbeafe;
+    color: #1e40af;
+    font-size: 0.82rem;
+    font-weight: bold;
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  .part2-scope .stage-header h2 {
+    font-size: 1.22rem;
+    color: var(--secondary);
+    margin-bottom: 4px;
+  }
+  .part2-scope .stage-header p {
+    font-size: 0.91rem;
+    color: var(--muted);
+  }
+  .part2-scope .visual-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+  .part2-scope .token-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin: 14px 0;
+  }
+  .part2-scope .token-chip {
+    background: #fff;
+    border: 2px solid #3b82f6;
+    border-radius: 8px;
+    padding: 8px 14px;
+    text-align: center;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    min-width: 74px;
+  }
+  .part2-scope .token-word {
+    font-weight: bold;
+    font-size: 1.05rem;
+    color: var(--secondary);
+  }
+  .part2-scope .token-id {
+    font-size: 0.74rem;
+    font-family: monospace;
+    color: #2563eb;
+    margin-top: 2px;
+  }
+  .part2-scope .radar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .part2-scope .radar-row {
+    display: flex;
+    align-items: center;
+    background: #fff;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    font-size: 0.85rem;
+  }
+  .part2-scope .radar-label {
+    width: 155px;
+    font-weight: bold;
+    color: var(--secondary);
+  }
+  .part2-scope .radar-bar-bg {
+    flex: 1;
+    height: 12px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 0 10px;
+  }
+  .part2-scope .radar-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #0284c7, #38bdf8);
+    border-radius: 999px;
+  }
+  .part2-scope .radar-val {
+    width: 48px;
+    text-align: right;
+    font-family: monospace;
+    font-weight: bold;
+    color: #0284c7;
+  }
+  .part2-scope .attn-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .part2-scope .attn-item {
+    display: flex;
+    align-items: center;
+    background: #fff;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+  }
+  .part2-scope .attn-item.picked {
+    border: 2px solid #10b981;
+    background: #ecfdf5;
+  }
+  .part2-scope .attn-target {
+    width: 145px;
+    font-weight: bold;
+    color: #6d28d9;
+  }
+  .part2-scope .attn-bar-wrap {
+    flex: 1;
+    height: 16px;
+    background: #f1f5f9;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 0 12px;
+  }
+  .part2-scope .attn-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #8b5cf6, #ec4899);
+    border-radius: 999px;
+  }
+  .part2-scope .attn-score {
+    width: 55px;
+    text-align: right;
+    font-family: monospace;
+    font-weight: bold;
+    color: #6d28d9;
+  }
+  .part2-scope .qkv-box {
+    margin-top: 12px;
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
+    color: #4c1d95;
+  }
+  .part2-scope .relay-box {
+    margin-top: 14px;
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 14px;
+    border-radius: 10px;
+  }
+  .part2-scope .relay-sentence {
+    font-size: 0.96rem;
+    font-weight: bold;
+    margin: 8px 0;
+    padding: 8px 12px;
+    background: #1e293b;
+    border-radius: 6px;
+    border-left: 4px solid #10b981;
+  }
+  .part2-scope .relay-btn {
+    background: #10b981;
+    color: #fff;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 0.84rem;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .part2-scope .relay-btn:hover {
+    background: #059669;
+  }
+  .part2-scope .teacher-note {
+    background: #fffbeb;
+    border-left: 4px solid var(--accent);
+    padding: 14px 16px;
+    border-radius: 8px;
+    font-size: 0.89rem;
+  }
+  .part2-scope .teacher-note strong {
+    color: #b45309;
+    display: block;
+    margin-bottom: 4px;
+  }
+  .part2-scope .nav-buttons {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 20px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .part2-scope .nav-btn {
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: none;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 0.9rem;
+    text-decoration: none;
+    display: inline-block;
+  }
+  .part2-scope .btn-prev {
+    background: #e2e8f0;
+    color: var(--secondary);
+  }
+  .part2-scope .btn-next {
+    background: var(--primary);
+    color: #fff;
+  }
+  .part2-scope .btn-next-app {
+    background: #dc2626;
+    color: #fff;
+  }
+  .part2-scope .btn-prev:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* ===== 第3部 スタイル ===== */
+  .part3-scope header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #fff;
+    padding: 24px 30px;
+    border-radius: 16px;
+    margin-bottom: 20px;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.25);
+  }
+  .part3-scope header h1 {
+    font-size: 1.5rem;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .part3-scope .badge {
+    background: var(--danger);
+    color: #fff;
+    font-size: 0.75rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: bold;
+  }
+  .part3-scope header p {
+    font-size: 0.92rem;
+    color: #cbd5e1;
+  }
+  .part3-scope .tabs {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .part3-scope .tab-btn {
+    background: var(--card);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .part3-scope .tab-btn:hover {
+    border-color: var(--primary);
+    transform: translateY(-2px);
+  }
+  .part3-scope .tab-btn.active {
+    border-color: var(--primary);
+    background: #eff6ff;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
+  }
+  .part3-scope .tab-num {
+    font-size: 0.72rem;
+    font-weight: bold;
+    color: var(--primary);
+    margin-bottom: 3px;
+  }
+  .part3-scope .tab-title {
+    font-weight: bold;
+    font-size: 0.91rem;
+    color: var(--secondary);
+    line-height: 1.35;
+  }
+  .part3-scope .tab-sub {
+    font-size: 0.76rem;
+    color: var(--muted);
+    margin-top: 5px;
+    line-height: 1.35;
+  }
+  .part3-scope .main-panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+  }
+  .part3-scope .mode-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f1f5f9;
+    padding: 14px 18px;
+    border-radius: 12px;
+    margin-bottom: 22px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .part3-scope .mode-label {
+    font-weight: bold;
+    font-size: 0.96rem;
+    color: var(--secondary);
+  }
+  .part3-scope .switch-group {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .part3-scope .mode-btn {
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    font-weight: bold;
+    font-size: 0.88rem;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .part3-scope .mode-btn.ng {
+    background: #fff;
+    color: var(--danger);
+    border-color: var(--danger-border);
+  }
+  .part3-scope .mode-btn.ng.active {
+    background: var(--danger);
+    color: #fff;
+    border-color: var(--danger);
+  }
+  .part3-scope .mode-btn.ok {
+    background: #fff;
+    color: var(--safe);
+    border-color: var(--safe-border);
+  }
+  .part3-scope .mode-btn.ok.active {
+    background: var(--safe);
+    color: #fff;
+    border-color: var(--safe);
+  }
+  .part3-scope .flow-grid {
+    display: grid;
+    grid-template-columns: 1fr 34px 1.15fr 34px 1fr;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 22px;
+  }
+  .part3-scope .arrow-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    font-weight: bold;
+    color: #94a3b8;
+  }
+  .part3-scope .stage-card {
+    border-radius: 12px;
+    padding: 18px;
+    border: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
+  .part3-scope .stage-card.ng-theme {
+    background: var(--danger-bg);
+    border-color: var(--danger-border);
+  }
+  .part3-scope .stage-card.ok-theme {
+    background: var(--safe-bg);
+    border-color: var(--safe-border);
+  }
+  .part3-scope .stage-card.brain-card {
+    background: #0f172a;
+    color: #f8fafc;
+    border-color: #334155;
+  }
+  .part3-scope .stage-badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: bold;
+    padding: 3px 8px;
+    border-radius: 4px;
+    margin-bottom: 8px;
+    width: fit-content;
+  }
+  .part3-scope .badge-ng { background: var(--danger); color: #fff; }
+  .part3-scope .badge-ok { background: var(--safe); color: #fff; }
+  .part3-scope .badge-brain { background: var(--purple); color: #fff; }
+  .part3-scope .stage-title {
+    font-size: 1rem;
+    font-weight: bold;
+    margin-bottom: 10px;
+  }
+  .part3-scope .prompt-box {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 12px;
+    font-size: 0.88rem;
+    color: var(--secondary);
+    margin-bottom: 12px;
+    white-space: pre-line;
+  }
+  .part3-scope .missing-tag {
+    display: inline-block;
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px dashed #ef4444;
+    font-size: 0.76rem;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+    margin-top: 2px;
+  }
+  .part3-scope .added-tag {
+    display: inline-block;
+    background: #d1fae5;
+    color: #065f46;
+    border: 1px solid #10b981;
+    font-size: 0.76rem;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+    margin-top: 2px;
+  }
+  .part3-scope .prob-list {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .part3-scope .prob-item {
+    background: #1e293b;
+    padding: 10px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    border: 1px solid transparent;
+  }
+  .part3-scope .prob-item.selected-dice {
+    border-color: #fde68a;
+    background: #273549;
+  }
+  .part3-scope .prob-top {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    font-weight: bold;
+    gap: 6px;
+  }
+  .part3-scope .bar-bg {
+    height: 10px;
+    background: #334155;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .part3-scope .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.4s ease;
+  }
+  .part3-scope .reroll-btn {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background: var(--purple);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    cursor: pointer;
+    display: none;
+  }
+  .part3-scope .reroll-btn:hover {
+    background: #6d28d9;
+  }
+  .part3-scope .mechanism-box {
+    background: #fffbeb;
+    border-left: 4px solid var(--accent);
+    padding: 16px 20px;
+    border-radius: 8px;
+  }
+  .part3-scope .mechanism-box h3 {
+    font-size: 1rem;
+    color: #b45309;
+    margin-bottom: 6px;
+  }
+  .part3-scope .mechanism-box p {
+    font-size: 0.91rem;
+    color: #334155;
+  }
+
+  /* レスポンシブ対応（標準CSSで正しく記述） */
+  @media (max-width: 1020px) {
+    .part3-scope .tabs { grid-template-columns: repeat(2, 1fr); }
+    .part3-scope .flow-grid { grid-template-columns: 1fr; }
+    .part3-scope .arrow-col { transform: rotate(90deg); padding: 4px 0; }
+  }
+  @media (max-width: 900px) {
+    .part1-scope .pipeline { grid-template-columns: repeat(2, 1fr); }
+    .part1-scope .main-grid { grid-template-columns: 1fr; }
+    .part1-scope .summary-grid { grid-template-columns: repeat(2, 1fr); }
+    .edu-box-wrap { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 860px) {
+    .part2-scope .layout { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    .part1-scope .summary-grid { grid-template-columns: 1fr; }
+    .part1-scope .prob-word { width: 135px; font-size: 0.78rem; }
+    .part3-scope .tabs { grid-template-columns: 1fr; }
+    .part2-scope .radar-label { width: 120px; font-size: 0.78rem; }
+    .part2-scope .attn-target { width: 110px; font-size: 0.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <!-- 常に最上部に表示されるナビゲーションバー -->
+  <div class="sticky-header-wrap">
+    <nav class="top-nav" aria-label="LLM学習（3部構成）ナビゲーション">
+      <div class="top-nav-brand">📚 LLM学習（3部構成）</div>
+      <div class="top-nav-links">
+        <button type="button" class="nav-tab-btn current" data-target="part1">①LLMの仕組み</button>
+        <button type="button" class="nav-tab-btn" data-target="part2">②LLM内部構造</button>
+        <button type="button" class="nav-tab-btn" data-target="part3">③ハルシネーションと対策</button>
+        <button type="button" class="save-html-btn" id="saveHtmlBtn" title="この学習アプリをHTMLファイルとして保存します">💾 HTMLを保存</button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ① LLMの仕組み -->
+  <section id="part1" class="part-section active part1-scope">
+    <header>
+      <h1>
+        <span>🧠 ① LLM（大規模言語モデル）の仕組みシミュレーター</span>
+        <span class="badge">確率分布＆サンプリング体験</span>
+      </h1>
+      <div class="definition-box">
+        <strong>【LLMとは】</strong> ネットや書籍などの膨大なデータを事前学習し、<strong>①文脈を数値化（入力・Embedding）</strong>したうえで<strong>②「次に来る最も自然な言葉の単位（トークン）」の確率分布を計算・選択（Transformerブロック〜出力層）</strong>して指定形式で出力する仕組みです。
+      </div>
+    </header>
+
+    <!-- 4段階パイプライン表示 -->
+    <div class="pipeline">
+      <div class="step-card" id="step1">
+        <div class="step-num">STEP 1：事前学習</div>
+        <div class="step-title">膨大なデータの学習</div>
+        <div class="step-desc">Webや書籍の文章から言葉のつながり（統計パターン）をパラメータに記録</div>
+      </div>
+      <div class="step-card" id="step2">
+        <div class="step-num">STEP 2：入力・ベクトル化</div>
+        <div class="step-title">トークン化と意味の数値化</div>
+        <div class="step-desc">質問文を小さな文字の塊（トークン）に分け、意味と位置を数値（ベクトル）に変換</div>
+      </div>
+      <div class="step-card" id="step3">
+        <div class="step-num">STEP 3：Transformer・確率選択</div>
+        <div class="step-title">確率分布の計算と選択</div>
+        <div class="step-desc">AttentionとFFNの多層ブロックで確率分布を計算し、Temperatureに応じて次の1トークンを選択</div>
+      </div>
+      <div class="step-card" id="step4">
+        <div class="step-num">STEP 4：形式出力</div>
+        <div class="step-title">指定された形式で連鎖生成</div>
+        <div class="step-desc">会話文・箇条書き・JSONなど、指示された形式に合わせて1トークンずつ連鎖出力</div>
+      </div>
+    </div>
+
+    <!-- メイン実験パネル -->
+    <div class="main-grid">
+      <!-- 左：入力とパラメータ設定 -->
+      <div class="panel">
+        <h2>⚙️ 1. 問い合わせと脳のパラメータ設定</h2>
+
+        <div class="control-group">
+          <label>① 問い合わせ文（新規チャットでの1通目）：</label>
+          <div class="btn-group" id="promptChoices">
+            <button type="button" class="choice-btn selected" data-key="ai">「AIを分かりやすくたとえて」</button>
+            <button type="button" class="choice-btn" data-key="test">「定期テストの勉強法を教えて」</button>
+            <button type="button" class="choice-btn" data-key="fuji">「富士山の標高は？」</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>② 要求する出力形式を選ぶ：</label>
+          <div class="btn-group" id="formatChoices">
+            <button type="button" class="choice-btn selected" data-fmt="normal">自然な会話文</button>
+            <button type="button" class="choice-btn" data-fmt="bullet">箇条書き（要点）</button>
+            <button type="button" class="choice-btn" data-fmt="json">プログラム用（JSON）</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>③ 膨大なパラメータの重み（脳の追加学習調整）：</label>
+          <div class="sub-box">
+            <div class="sub-header">
+              <span style="font-size:0.84rem; font-weight:bold;">パラメータ状態（一部の重みを追加学習で調整）</span>
+              <span class="mini-badge" id="paramStatus">標準モデル（一般向け）</span>
+            </div>
+            <div class="btn-group" id="paramChoices">
+              <button type="button" class="choice-btn selected" data-mode="base">標準モデル（一般向け解説）</button>
+              <button type="button" class="choice-btn" data-mode="tuned">追加学習済み（情報Iの優しい先輩モデル）</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>④ 言葉の選び方（Temperature：確率分布の鋭さ調整）：</label>
+          <div class="sub-box purple-tint">
+            <div class="sub-header">
+              <span style="font-size:0.84rem; font-weight:bold; color:#5b21b6;">確率分布の調整（出力の多様性）</span>
+              <span class="mini-badge" id="tempStatus" style="background:#7c3aed;">Temp = 0.7（多様性あり）</span>
+            </div>
+            <div class="btn-group" id="tempChoices">
+              <button type="button" class="choice-btn" data-temp="0">Temp = 0.0（最有力候補を優先・安定）</button>
+              <button type="button" class="choice-btn temp-selected" data-temp="0.7">Temp = 0.7（分布が平坦化・多様な候補が出やすい）</button>
+            </div>
+            <p style="font-size:0.78rem; color:#5b21b6; margin-top:6px;">
+              ※Temperatureが高いほど候補の確率分布が平坦になり、2位・3位の表現も選ばれやすくなります（毎回必ず違う文章になるとは限りません）。
+            </p>
+          </div>
+        </div>
+
+        <button type="button" class="action-btn" id="runBtn">▶ LLMの予測と出力を実行する（複数回試して比較！）</button>
+      </div>
+
+      <!-- 右：統計的予測の可視化と出力 -->
+      <div class="panel">
+        <h2>📊 2. 脳内の統計的予測と生成結果</h2>
+
+        <div class="prob-container">
+          <div class="prob-header">
+            <span>次に来る表現（1文目の書き出し候補）の確率ランキング</span>
+            <span id="calcState">待機中</span>
+          </div>
+          <div id="probBars"></div>
+          <div class="dice-status">
+            <span id="diceInfo">🎲 選択ルール：確率分布に応じて候補をサンプリング（Temp=0.7）</span>
+            <span id="runCountInfo">実行回数：0回</span>
+          </div>
+        </div>
+
+        <label style="display:block; font-weight:bold; font-size:0.88rem; margin-bottom:10px;">要求された形式での出力結果：</label>
+        <div class="output-box" id="outputBox">
+          <span class="variant-tag" id="variantTag">選択されたルート：待機中</span>
+          <span class="output-tag" id="formatTag">形式：自然な会話文</span>
+          <div id="outputText_p1" style="color:#64748b; margin-top:4px;">左の「▶ LLMの予測と出力を実行する」を押してください。「Temp = 0.7」では確率分布が緩やかになり、複数回実行すると異なる表現が選ばれることがあります。</div>
+        </div>
+
+        <div class="next-step-inline">
+          <span>▶ 仕組みを体験したら、次は脳の内部構造を覗いてみよう！</span>
+          <button type="button" class="btn-to-part2" onclick="window.switchPart('part2')">② LLM内部構造へ進む →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4つの重要ポイント -->
+    <div class="summary-grid">
+      <div class="info-card">
+        <h3>💡 1. 検索ではなく確率予測</h3>
+        <p>答えを検索してコピペしているのではなく、入力文の後ろに続く<strong>「最も自然な言葉の単位」を確率で1トークンずつ計算</strong>してつなげています。</p>
+      </div>
+      <div class="info-card">
+        <h3>🎲 2. 表現が変わることがある理由</h3>
+        <p><strong>Temperature（温度）</strong>は候補の確率分布の鋭さを調整します。高いほど確率差が縮まって多様な表現が選ばれやすくなり、低いほど1位の候補に集中します。</p>
+      </div>
+      <div class="info-card">
+        <h3>🎛️ 3. パラメータが振る舞いを決める</h3>
+        <p>数十億〜数千億個のパラメータが確率の分布を作ります。追加学習（ファインチューニング）で一部の重みを調整すると、口調や専門性の傾向が変わります。</p>
+      </div>
+      <div class="info-card">
+        <h3>⚠️ 4. 新規チャットとハルシネーション</h3>
+        <p>新規チャットでは原則として前の会話履歴は入力されません（ただしサービスのメモリ機能やカスタム指示が使われる場合もあります）。また事実より確率的な自然さを優先するため嘘（ハルシネーション）が起きます。</p>
+      </div>
+    </div>
+
+    <!-- 用語補足＆学習のまとめ -->
+    <div class="edu-box-wrap">
+      <div class="edu-card">
+        <h3>📖 第1部の重要用語ミニ解説</h3>
+        <div class="glossary-list">
+          <div class="glossary-item">
+            <strong>トークン（Token）</strong>
+            AIが文章を処理する最小の単位。1トークン＝1単語とは限らず、日本語では「1文字」「数文字のまとまり」「単語の一部」などに分割されます（例：「富士山」→「富士」「山」など）。
+          </div>
+          <div class="glossary-item">
+            <strong>Temperature（温度パラメータ）</strong>
+            次のトークンを選ぶときの確率分布の「鋭さ」を決める数値。0に近いほど確率1位の候補が選ばれやすく、高いほど2位・3位の候補も選ばれやすくなります。
+          </div>
+          <div class="glossary-item">
+            <strong>パラメータ（重み）</strong>
+            事前学習や追加学習によって調整される膨大な数値データ。言葉同士のつながりやすさや知識の傾向を記録しています。
+          </div>
+        </div>
+      </div>
+
+      <div class="edu-card">
+        <h3>📌 第1部で覚えておきたい5つのポイント</h3>
+        <ul class="takeaway-list">
+          <li><strong>① LLMは「次に来る1トークン」を確率で予測・連鎖させて文章を作っている。</strong></li>
+          <li><strong>② 1トークンは必ずしも「1単語」ではなく、日本語では文字や単語の一部になることもある。</strong></li>
+          <li><strong>③ Temperatureは確率分布の鋭さを調整する値で、高いほど多様な表現が出やすくなる。</strong></li>
+          <li><strong>④ 追加学習（ファインチューニング）でパラメータを調整すると、口調や得意分野が変化する。</strong></li>
+          <li><strong>⑤ 新規チャットは原則として前の履歴を引き継がない（ただしメモリ機能等の例外はある）。</strong></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 第1部 確認テスト -->
+    <div class="quiz-panel" id="quizPart1">
+      <h3>
+        <span>✍️ 第1部 理解度チェック（全3問）</span>
+        <span style="font-size:0.8rem; color:#64748b; font-weight:normal;">選択肢をクリックして確認しよう</span>
+      </h3>
+    </div>
+
+    <div class="next-step-banner">
+      <span style="font-size:0.9rem; font-weight:bold; color:#1e3a8a;">▶ 次のステップ：この「STEP 2〜3」の中で行われている内部構造を解剖しよう！</span>
+      <a href="#part2" onclick="window.switchPart('part2'); return false;">② LLM内部構造へ進む →</a>
+    </div>
+  </section>
+
+  <!-- ② LLM内部構造 -->
+  <section id="part2" class="part-section part2-scope">
+    <header>
+      <h1>
+        <span>🧠 ② 高校生のためのLLM（AIの脳）内部構造図鑑</span>
+        <span class="badge">学習用5段階モデル</span>
+      </h1>
+      <p>「① 仕組み全体」のSTEP 2〜3で行われている計算の舞台裏です。実際のTransformer構造を<strong>高校生向けに学習用として簡略化した5段階モデル</strong>で、次の1トークンが決まるまでを解剖します。</p>
+    </header>
+
+    <div class="layout">
+      <!-- 左：構造図（クリックで各層へ移動） -->
+      <div class="arch-column">
+        <div class="arch-title">▼ データの流れ（学習用5段階モデル）</div>
+        <div class="arch-subnote">※実際のLLMでは、中央の紫枠（Transformerブロック）が何十層も積み重なり、残差接続・正規化も含まれます。</div>
+
+        <div class="layer-box active" data-step="0">
+          <span class="layer-tag tag-input">段階1：入り口（STEP 2）</span>
+          <div class="layer-name">1. 入力・トークン化</div>
+          <div class="layer-sub">文章を小さな単位（トークン）に分け、辞書IDをつける</div>
+        </div>
+
+        <div class="arrow-down">⬇</div>
+
+        <div class="layer-box" data-step="1">
+          <span class="layer-tag tag-embed">段階2：数値表現（STEP 2）</span>
+          <div class="layer-name">2. Embedding・位置情報</div>
+          <div class="layer-sub">トークンの「意味」と「語順」を数値の組（ベクトル）化</div>
+        </div>
+
+        <div class="arrow-down">⬇</div>
+
+        <div class="transformer-wrapper">
+          <div class="transformer-label">
+            <span>★ Transformerブロック（複数回繰り返す）</span>
+            <span>※残差接続・正規化を含む</span>
+          </div>
+
+          <div class="layer-box" data-step="2">
+            <span class="layer-tag tag-attn">段階3：関係性の重み付け</span>
+            <div class="layer-name">3. Self-Attention（注意機構）</div>
+            <div class="layer-sub">Query・Key・Valueで「どのトークンに注目するか」計算</div>
+          </div>
+
+          <div class="arrow-down">⬇</div>
+
+          <div class="layer-box" data-step="3">
+            <span class="layer-tag tag-ffn">段階4：非線形変換・知識照合</span>
+            <div class="layer-name">4. Feed Forward Network（FFN）</div>
+            <div class="layer-sub">情報を非線形変換し、事前学習した知識と照合</div>
+          </div>
+        </div>
+
+        <div class="arrow-down">⬇</div>
+
+        <div class="layer-box" data-step="4">
+          <span class="layer-tag tag-out">段階5：出口（STEP 3〜4）</span>
+          <div class="layer-name">5. 出力層・確率分布とトークン選択</div>
+          <div class="layer-sub">次の1トークンの確率分布を計算し、選択して繰り返す</div>
+        </div>
+      </div>
+
+      <!-- 右：詳細解説とシミュレーション画面 -->
+      <div class="detail-column">
+        <!-- 例文切り替え -->
+        <div class="sentence-switcher">
+          <span>テスト例文：</span>
+          <button type="button" class="sent-btn selected" data-sent="club">「放課後に部活でバスケをした。それは最高だった。」</button>
+          <button type="button" class="sent-btn" data-sent="test">「明日は数学の定期テストだから、今夜は夜更かしして」</button>
+        </div>
+
+        <div id="detailContent"></div>
+
+        <div class="nav-buttons">
+          <button type="button" class="nav-btn btn-prev" id="prevBtn">◀ 前の段階へ</button>
+          <button type="button" class="nav-btn btn-next" id="nextBtn">次の段階へ進む ▶</button>
+          <button type="button" class="nav-btn btn-next-app" id="nextAppBtn" style="display:none;" onclick="window.switchPart('part3')">③ ハルシネーションと対策へ進む →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 用語補足＆学習のまとめ -->
+    <div class="edu-box-wrap">
+      <div class="edu-card">
+        <h3>📖 第2部の重要用語ミニ解説</h3>
+        <div class="glossary-list">
+          <div class="glossary-item">
+            <strong>Embedding（埋め込み）と位置情報</strong>
+            トークンの意味を数百〜数千次元の数値リスト（ベクトル）に変換し、さらに「文の何番目にあるか（位置情報）」を足し合わせる処理です。
+          </div>
+          <div class="glossary-item">
+            <strong>Self-Attention（自己注意機構）と Causal Mask</strong>
+            Query（探したい条件）・Key（見出し）・Value（中身）を使って他のトークンへの注目度（重み）を計算します。GPT型のモデルでは未来のトークンをカンニングできないよう<strong>Causal Mask（因果マスク）</strong>で制限されています。
+          </div>
+          <div class="glossary-item">
+            <strong>Feed Forward Network（FFN）と残差接続・正規化</strong>
+            Attentionで集約した情報を各トークンごとに非線形変換する層です。さらに元の入力を足し戻す「残差接続」や数値を整える「層正規化」を組み合わせた<strong>Transformerブロック</strong>を何十回も繰り返します。
+          </div>
+        </div>
+      </div>
+
+      <div class="edu-card">
+        <h3>📌 第2部で覚えておきたい5つのポイント</h3>
+        <ul class="takeaway-list">
+          <li><strong>① 実際のLLMは「Self-Attention＋FFN」のTransformerブロックを何十層も重ねた構造である。</strong></li>
+          <li><strong>② Embeddingでは言葉の「意味」だけでなく「文中の位置情報」も一緒に数値化される。</strong></li>
+          <li><strong>③ Self-AttentionはQuery・Key・Valueで注目の重みを計算し、複数のHeadで異なる関係を捉える。</strong></li>
+          <li><strong>④ 一般的な生成AI（GPT型）はCausal Maskにより、自分より後ろ（未来）のトークンを参照しない。</strong></li>
+          <li><strong>⑤ 出力層で1トークン選ぶと文末に追加し、再び最初から計算する「自己回帰」で長文を作る。</strong></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 第2部 確認テスト -->
+    <div class="quiz-panel" id="quizPart2">
+      <h3>
+        <span>✍️ 第2部 理解度チェック（全3問）</span>
+        <span style="font-size:0.8rem; color:#64748b; font-weight:normal;">選択肢をクリックして確認しよう</span>
+      </h3>
+    </div>
+  </section>
+
+  <!-- ③ ハルシネーションと対策 -->
+  <section id="part3" class="part-section part3-scope">
+    <header>
+      <h1>
+        <span>🔍 ③ ハルシネーションとLLM構造の連動シミュレーター</span>
+        <span class="badge">全5要因・対策比較</span>
+      </h1>
+      <p>①②で学んだLLMの内部構造（トークン化・Embedding・Transformerブロック・確率分布選択）が、どのような入力条件のときに「それっぽい嘘（ハルシネーション）」を生み、対策でどう<strong>発生確率を下げられるか</strong>を比較します。</p>
+    </header>
+
+    <!-- 5つの要因タブ -->
+    <div class="tabs" id="scenarioTabs">
+      <button type="button" class="tab-btn active" data-key="time">
+        <div class="tab-num">要因 ①：時間感覚の欠如</div>
+        <div class="tab-title">プロンプトに「日時」がない</div>
+        <div class="tab-sub">事前学習停止時点の過去を「現在」と錯覚</div>
+      </button>
+      <button type="button" class="tab-btn" data-key="common">
+        <div class="tab-num">要因 ②：前提の自動補完</div>
+        <div class="tab-title">「常識のつもり」で前提抜け</div>
+        <div class="tab-sub">高校の校則・制限を無視して一般論で回答</div>
+      </button>
+      <button type="button" class="tab-btn" data-key="history">
+        <div class="tab-num">要因 ③：履歴の非引き継ぎ</div>
+        <div class="tab-title">新規チャットで履歴がない</div>
+        <div class="tab-sub">入力窓に前文がなく架空の続きを創作</div>
+      </button>
+      <button type="button" class="tab-btn" data-key="pleaser">
+        <div class="tab-num">要因 ④：仕上げ学習の副作用</div>
+        <div class="tab-title">優等生バイアス（決めつけ）</div>
+        <div class="tab-sub">「判断不能・A/B案」と言えず1案を断言</div>
+      </button>
+      <button type="button" class="tab-btn" data-key="dice">
+        <div class="tab-num">要因 ⑤：出力層の確率選択</div>
+        <div class="tab-title">確率のゆらぎ（連鎖創作）</div>
+        <div class="tab-sub">曖昧な記憶で嘘を引き当て雪だるま式に創作</div>
+      </button>
+    </div>
+
+    <div class="main-panel">
+      <!-- モード切り替え -->
+      <div class="mode-bar">
+        <div class="mode-label" id="currentScenarioTitle">実験①：プロンプトに「日時」の記載がない場合</div>
+        <div class="switch-group">
+          <button type="button" class="mode-btn ng active" id="btnNg">⚠️ そのまま（ハルシネーション発生）</button>
+          <button type="button" class="mode-btn ok" id="btnOk">✅ 対策プロンプト（発生確率を大幅に低減）</button>
+        </div>
+      </div>
+
+      <!-- 3段階の連動図 -->
+      <div class="flow-grid">
+        <!-- 1. 入力層 -->
+        <div class="stage-card ng-theme" id="cardInput">
+          <span class="stage-badge badge-ng" id="badgeInput">入力・トークン化（コンテキスト窓）</span>
+          <div class="stage-title" id="titleInput">人間が入力したプロンプト</div>
+          <div class="prompt-box" id="promptText"></div>
+          <div id="inputTagArea"></div>
+          <p style="font-size:0.82rem; color:#475569; margin-top:10px;" id="inputNote"></p>
+        </div>
+
+        <div class="arrow-col">➡</div>
+
+        <!-- 2. 脳内処理 -->
+        <div class="stage-card brain-card">
+          <span class="stage-badge badge-brain">Transformerブロック〜出力層：確率計算</span>
+          <div class="stage-title" id="brainTitle">脳内での確率計算（次に来るトークンの予測）</div>
+          <p style="font-size:0.81rem; color:#94a3b8; margin-bottom:8px;" id="brainSub"></p>
+          <div class="prob-list" id="probList"></div>
+          <button type="button" class="reroll-btn" id="rerollBtn">🎲 同じ質問で別のサンプリング結果を試す（ゆらぎ体験）</button>
+        </div>
+
+        <div class="arrow-col">➡</div>
+
+        <!-- 3. 出力層 -->
+        <div class="stage-card ng-theme" id="cardOutput">
+          <span class="stage-badge badge-ng" id="badgeOutput">出力層：生成結果</span>
+          <div class="stage-title" id="titleOutput">AIが生成した回答</div>
+          <div class="prompt-box" id="outputText_p3"></div>
+          <p style="font-size:0.82rem; font-weight:bold;" id="outputVerdict"></p>
+        </div>
+      </div>
+
+      <!-- 構造解説 -->
+      <div class="mechanism-box">
+        <h3 id="mechTitle">🧠 LLMのどの構造が原因で起きているのか？</h3>
+        <p id="mechDesc"></p>
+      </div>
+    </div>
+
+    <!-- 用語補足＆学習のまとめ -->
+    <div class="edu-box-wrap">
+      <div class="edu-card">
+        <h3>📖 第3部の重要用語ミニ解説</h3>
+        <div class="glossary-list">
+          <div class="glossary-item">
+            <strong>ハルシネーション（Hallucination）</strong>
+            AIが事実に基づかない情報や架空の出来事を、あたかも正しい事実であるかのように流暢に出力してしまう現象。
+          </div>
+          <div class="glossary-item">
+            <strong>コンテキスト窓（Context Window）</strong>
+            AIが一度に読み込んで注意（Attention）を向けられる入力テキストの範囲。新規チャットでは通常、前のチャットの会話履歴はここに入りません。
+          </div>
+          <div class="glossary-item">
+            <strong>対策の限界（ゼロにはできない理由）</strong>
+            プロンプトの工夫やWeb検索・RAGを併用すると<strong>発生確率を大きく下げる</strong>ことはできますが、検索結果自体の誤りやAIの読み違いが起こる可能性もあるため、最終確認は人間が行う必要があります。
+          </div>
+        </div>
+      </div>
+
+      <div class="edu-card">
+        <h3>📌 第3部で覚えておきたい5つのポイント</h3>
+        <ul class="takeaway-list">
+          <li><strong>① AIは時計を持たないため、最新情報や時期が関わる質問では「日時」を明記する。</strong></li>
+          <li><strong>② 高校の校則など「人間にとっての常識」も、文字で前提条件として入力しないと伝わらない。</strong></li>
+          <li><strong>③ 新規チャットでは原則として前の履歴が入力されないため、必要な前提データは貼り直す。</strong></li>
+          <li><strong>④ プロンプトや検索連携でハルシネーションの「発生確率を下げる」ことはできるが、完全防止はできない。</strong></li>
+          <li><strong>⑤ 重要な数値・校則・個人情報の扱いは、必ず一次資料（教科書・公式情報・先生）で裏付けを取る。</strong></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 第3部 確認テスト -->
+    <div class="quiz-panel" id="quizPart3">
+      <h3>
+        <span>✍️ 第3部 理解度チェック（全3問）</span>
+        <span style="font-size:0.8rem; color:#64748b; font-weight:normal;">選択肢をクリックして確認しよう</span>
+      </h3>
+    </div>
+  </section>
+</div>
+
+<script>
+  // ===== 3部構成ナビゲーション切替＆HTML保存制御 =====
+  (function() {
+    const navButtons = document.querySelectorAll('.nav-tab-btn');
+    const sections = document.querySelectorAll('.part-section');
+    const saveBtn = document.getElementById('saveHtmlBtn');
+
+    window.switchPart = function(targetId) {
+      navButtons.forEach(btn => {
+        btn.classList.toggle('current', btn.dataset.target === targetId);
+      });
+      sections.forEach(sec => {
+        sec.classList.toggle('active', sec.id === targetId);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    navButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        switchPart(btn.dataset.target);
+      });
+    });
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'LLM学習.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      });
+    }
+  })();
+
+  // ===== 確認テスト描画ヘルパー =====
+  function renderQuiz(containerId, questions) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    questions.forEach((item, qIdx) => {
+      const qDiv = document.createElement('div');
+      qDiv.className = 'quiz-q';
+
+      const title = document.createElement('div');
+      title.className = 'quiz-q-title';
+      title.textContent = `Q${qIdx + 1}. ${item.q}`;
+      qDiv.appendChild(title);
+
+      const optsDiv = document.createElement('div');
+      optsDiv.className = 'quiz-opts';
+
+      const fbDiv = document.createElement('div');
+      fbDiv.className = 'quiz-feedback';
+
+      item.options.forEach((optText, oIdx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-opt-btn';
+        btn.textContent = optText;
+
+        btn.addEventListener('click', () => {
+          optsDiv.querySelectorAll('.quiz-opt-btn').forEach(b => {
+            b.classList.remove('correct', 'wrong');
+          });
+          fbDiv.style.display = 'block';
+          if (oIdx === item.answer) {
+            btn.classList.add('correct');
+            fbDiv.style.background = '#ecfdf5';
+            fbDiv.style.color = '#065f46';
+            fbDiv.style.border = '1px solid #6ee7b7';
+            fbDiv.textContent = `⭕ 正解！ ${item.explanation}`;
+          } else {
+            btn.classList.add('wrong');
+            fbDiv.style.background = '#fef2f2';
+            fbDiv.style.color = '#991b1b';
+            fbDiv.style.border = '1px solid #fca5a5';
+            fbDiv.textContent = `❌ 惜しい！ ${item.explanation}`;
+          }
+        });
+        optsDiv.appendChild(btn);
+      });
+
+      qDiv.appendChild(optsDiv);
+      qDiv.appendChild(fbDiv);
+      container.appendChild(qDiv);
+    });
+  }
+
+  // ===== ① LLMの仕組み スクリプト =====
+  (function() {
+    const state = {
+      prompt: 'ai',
+      format: 'normal',
+      mode: 'base',
+      temp: '0.7',
+      isRunning: false,
+      runCount: 0,
+      lastVariantIndex: -1
+    };
+
+    const scenarios = {
+      ai: {
+        base: {
+          candidates: [
+            {
+              word: "「料理のレシピと調理師」",
+              pct: 52.0,
+              routeLabel: "ルート①（確率1位：料理のたとえ）",
+              outputs: {
+                normal: "AIは『膨大なレシピを覚えた調理師』にたとえられます。過去の何百万もの料理データ（事前学習）をもとに、目の前の食材（質問）に一番合う味付けを統計的に予測して一皿を仕上げます。",
+                bullet: "・【たとえ】何百万ものレシピを暗記した熟練の調理師\n・【仕組み】食材（質問）を見て、最も相性の良い手順を確率で選ぶ\n・【注意点】知らない料理でも『それっぽい味』で作ってしまうことがある",
+                json: '{\n  "metaphor": "料理のレシピと調理師",\n  "mechanism": "過去の膨大なデータから最適な組み合わせを予測",\n  "selected_rank": 1\n}'
+              }
+            },
+            {
+              word: "「超高速な次トークン予測マシン」",
+              pct: 31.0,
+              routeLabel: "ルート②（確率2位：予測変換のたとえ）",
+              outputs: {
+                normal: "AI（LLM）は『超高性能なスマホの予測変換』にたとえることができます。人間が打った言葉の文脈を読み取り、次に続く最も自然な言葉を1トークンずつ高速に予測して文章を作っています。",
+                bullet: "・【たとえ】超高性能になったスマホの予測変換機能\n・【仕組み】文脈全体を見て、次に来る確率が高いトークンを連鎖させる\n・【特徴】Temperatureが高いと確率分布が平坦になり、違う表現も選ばれやすくなる",
+                json: '{\n  "metaphor": "超高性能なスマホの予測変換",\n  "mechanism": "文脈から次のトークンを連鎖的に予測",\n  "selected_rank": 2\n}'
+              }
+            },
+            {
+              word: "「世界中の図書館を読んだ案内人」",
+              pct: 17.0,
+              routeLabel: "ルート③（確率3位：図書館のたとえ）",
+              outputs: {
+                normal: "AIは『世界中の図書館の本をすべて読破した案内人』のような存在です。ただし本を丸暗記して検索するのではなく、読んだ知識の傾向をパラメータに染み込ませて自分の言葉で組み立てて答えます。",
+                bullet: "・【たとえ】世界中の図書館を読破した案内人\n・【仕組み】丸暗記の検索ではなく、傾向をパラメータに記憶して再構成\n・【特徴】聞き方や確率分布の広がりによって違う切り口の説明ができる",
+                json: '{\n  "metaphor": "世界中の図書館を読破した案内人",\n  "mechanism": "文章の傾向をパラメータに圧縮して再構成",\n  "selected_rank": 3\n}'
+              }
+            }
+          ]
+        },
+        tuned: {
+          candidates: [
+            {
+              word: "「情報Iの視点でたとえると」",
+              pct: 64.0,
+              routeLabel: "ルート①（確率1位：電動アシスト自転車のたとえ）",
+              outputs: {
+                normal: "情報Iの視点でたとえると、AIは『優秀な電動アシスト自転車』だよ！ペダルを漕ぐパワー（文章作成）はすごいけれど、どこへ向かうかハンドルを握って判断するのは常に人間なんだ。",
+                bullet: "・【たとえ】優秀な電動アシスト自転車\n・【役割分担】文章を作る力はAI、行き先（目的・事実確認）を決めるのは人間\n・【先輩の助言】仕組みを知れば怖がる必要はないよ！",
+                json: '{\n  "metaphor": "電動アシスト自転車",\n  "advice": "行き先を決めて事実を確かめるハンドルは人間が握ろう！",\n  "selected_rank": 1\n}'
+              }
+            },
+            {
+              word: "「文章は得意だが暗算が苦手な相棒」",
+              pct: 25.0,
+              routeLabel: "ルート②（確率2位：暗算が苦手な相棒のたとえ）",
+              outputs: {
+                normal: "AIは『文章作成は天才的だけど、暗算と最新ニュースが苦手な相棒』にたとえられるよ！言葉の確率で答えているから、計算は電卓、最新情報は検索というように道具を使い分けるのがコツだね。",
+                bullet: "・【たとえ】文章は天才的だが暗算と最新情報が苦手な相棒\n・【対策】計算は電卓やプログラム、最新情報はWeb検索に任せる\n・【先輩の助言】苦手分野を知って使いこなそう！",
+                json: '{\n  "metaphor": "文章は得意だが暗算が苦手な相棒",\n  "advice": "計算や最新検索と組み合わせて賢く使おう！",\n  "selected_rank": 2\n}'
+              }
+            },
+            {
+              word: "「考えを広げるアイデアの虫眼鏡」",
+              pct: 11.0,
+              routeLabel: "ルート③（確率3位：虫眼鏡のたとえ）",
+              outputs: {
+                normal: "AIは『自分の考えを広げる虫眼鏡』みたいな道具だよ！レポートや文化祭の企画を丸写しするためじゃなく、自分では思いつかなかった視点を見つけるきっかけに使うと最高に役立つよ！",
+                bullet: "・【たとえ】思考と疑問を深掘りする『虫眼鏡』\n・【活用法】答えを丸写しせず、アイデア出しの壁打ちに使う\n・【先輩の助言】最後は必ず自分の頭でチェックしよう！",
+                json: '{\n  "metaphor": "思考を広げる虫眼鏡",\n  "advice": "丸写しではなく発想を広げる道具として使おう！",\n  "selected_rank": 3\n}'
+              }
+            }
+          ]
+        }
+      },
+      test: {
+        base: {
+          candidates: [
+            {
+              word: "「定期テストの勉強では、まず」",
+              pct: 58.0,
+              routeLabel: "ルート①（確率1位：範囲確認と反復）",
+              outputs: {
+                normal: "定期テストの勉強では、まず試験範囲表を確認し、学校のワークやプリントを3周繰り返すのが基本です。1周目で解けなかった問題に印をつけ、2周目以降は印の問題だけを重点的に解き直しましょう。",
+                bullet: "・試験範囲表を確認し、提出物（ワーク）を早めに終わらせる\n・間違えた問題に印をつけ、自力で解けるまで反復する\n・テスト前日は新しい問題に手を出さず総復習にあてる",
+                json: '{\n  "strategy": "ワークの反復と弱点克服",\n  "key_point": "間違えた問題に印をつけて解き直す",\n  "selected_rank": 1\n}'
+              }
+            },
+            {
+              word: "「効率よく点数を上げるには」",
+              pct: 28.0,
+              routeLabel: "ルート②（確率2位：アウトプット重視）",
+              outputs: {
+                normal: "効率よく点数を上げるには、教科書を読むだけの『インプット』を減らし、白紙に書き出したり問題を解いたりする『アウトプット』の時間を増やすことが効果的です。",
+                bullet: "・教科書を眺めるだけでなく、問題演習（アウトプット）を中心にする\n・暗記科目は寝る前の15分と翌朝の10分で記憶を定着させる\n・スマホを別の部屋に置いて集中環境を作る",
+                json: '{\n  "strategy": "アウトプット中心の学習",\n  "key_point": "問題演習と睡眠前後の復習",\n  "selected_rank": 2\n}'
+              }
+            },
+            {
+              word: "「テスト2週間前からの計画表を」",
+              pct: 14.0,
+              routeLabel: "ルート③（確率3位：逆算スケジュール）",
+              outputs: {
+                normal: "テスト2週間前からの逆算スケジュールを立てましょう。1週目は範囲の理解とワーク1周目、2週目は苦手単元の克服と暗記の仕上げに分けると直前に焦らずに済みます。",
+                bullet: "・テスト2週間前から逆算して1日ごとのノルマを決める\n・1週目：ワーク1周目と苦手単元の洗い出し\n・2週目：間違えた問題の解き直しと暗記の総仕上げ",
+                json: '{\n  "strategy": "2週間前からの逆算計画",\n  "key_point": "1週目で全体把握、2週目で弱点補強",\n  "selected_rank": 3\n}'
+              }
+            }
+          ]
+        },
+        tuned: {
+          candidates: [
+            {
+              word: "「定期テスト前だね！AIを学習コーチに」",
+              pct: 66.0,
+              routeLabel: "ルート①（確率1位：AIに小テストを作らせる）",
+              outputs: {
+                normal: "定期テスト前だね！おすすめの勉強法は『AIに一問一答の小テストを出してもらうこと』だよ。自分のノートや用語リストを貼り付けて『ここから5問クイズを出して』と頼むと最高の練習になるよ！",
+                bullet: "・自分のまとめた用語をAIに貼って『一問一答クイズ』を出してもらう\n・間違えた理由を『中学生にもわかるように解説して』と聞く\n・※ただしAIが作った問題の答えは必ず教科書でも確認しよう！",
+                json: '{\n  "method": "AIを活用した一問一答クイズ演習",\n  "caution": "解答の正誤は必ず教科書・プリントで裏付けを取る",\n  "selected_rank": 1\n}'
+              }
+            },
+            {
+              word: "「まずはワークの『自力で解けない問題』を」",
+              pct: 23.0,
+              routeLabel: "ルート②（確率2位：優先順位の絞り込み）",
+              outputs: {
+                normal: "まずはワークの『自力で解けない問題』だけを仕分けしよう！全部を最初からやり直すと時間が足りなくなるから、×がついた問題だけをテスト3日前までにゼロにするのが一番点数が伸びるよ！",
+                bullet: "・できる問題（○）は飛ばして、解けない問題（×）だけに集中する\n・分からない公式や英単語は、AIに身近な例えで説明してもらう\n・前日はしっかり睡眠をとって脳の記憶を整理しよう！",
+                json: '{\n  "method": "×印の問題に絞った優先順位学習",\n  "tip": "睡眠時間を削りすぎないことが記憶定着の鍵",\n  "selected_rank": 2\n}'
+              }
+            },
+            {
+              word: "「暗記が苦手なら『人に説明するつもり』で」",
+              pct: 11.0,
+              routeLabel: "ルート③（確率3位：ティーチング勉強法）",
+              outputs: {
+                normal: "暗記や理解が苦手なら『友達に教えるつもり』で声に出して説明してみよう！AIに向かって『今から私が〇〇の仕組みを説明するから、合っているか採点して』と入力すると楽しく定着するよ！",
+                bullet: "・覚えた内容を自分の言葉でAIに説明して採点してもらう\n・詰まった部分こそが「本当に理解できていない弱点」と気づける\n・テスト本番まで応援しているよ！",
+                json: '{\n  "method": "AIを生徒役にしたアウトプット説明法",\n  "tip": "自分の言葉で説明できれば本番でも書ける！",\n  "selected_rank": 3\n}'
+              }
+            }
+          ]
+        }
+      },
+      fuji: {
+        base: {
+          candidates: [
+            {
+              word: "「富士山の標高は3,776メートル」",
+              pct: 78.0,
+              routeLabel: "ルート①（確率1位：標準的な事実回答）",
+              outputs: {
+                normal: "富士山の標高は3,776メートル（正確には3,775.51m）で、日本で最も高い山です。静岡県と山梨県にまたがっています。",
+                bullet: "・標高：3,776メートル（日本最高峰）\n・所在地：静岡県と山梨県の県境\n・特徴：美しい円錐形の成層火山",
+                json: '{\n  "mountain": "富士山",\n  "elevation_m": 3776,\n  "selected_rank": 1\n}'
+              }
+            },
+            {
+              word: "「日本で最も高い山である富士山は」",
+              pct: 15.0,
+              routeLabel: "ルート②（確率2位：語呂合わせ付きの表現）",
+              outputs: {
+                normal: "日本で最も高い山である富士山の標高は、3,776メートルです。覚え方として語呂合わせで「みななろー（3776）」と覚えるのも有名ですね。",
+                bullet: "・日本最高峰で標高は3,776メートル\n・語呂合わせ：「みななろー（3776）」で覚えられる\n・2013年に世界文化遺産に登録",
+                json: '{\n  "mountain": "富士山",\n  "elevation_m": 3776,\n  "mnemonic": "みななろー",\n  "selected_rank": 2\n}'
+              }
+            },
+            {
+              word: "「東京スカイツリー約6本分の高さ」",
+              pct: 7.0,
+              routeLabel: "ルート③（確率3位：スカイツリー比較のたとえ）",
+              outputs: {
+                normal: "富士山の標高は3,776メートルです。高さ634メートルの東京スカイツリーを約6本縦に積み上げたのとほぼ同じ高さになります。",
+                bullet: "・標高：3,776メートル\n・たとえ：東京スカイツリー（634m）の約6倍の高さ\n・山頂の気温は平地より約22度低くなる",
+                json: '{\n  "mountain": "富士山",\n  "elevation_m": 3776,\n  "comparison": "東京スカイツリー約6本分",\n  "selected_rank": 3\n}'
+              }
+            }
+          ]
+        },
+        tuned: {
+          candidates: [
+            {
+              word: "「富士山の標高は3,776メートルだよ！」",
+              pct: 72.0,
+              routeLabel: "ルート①（確率1位：元の知識＋先輩口調）",
+              outputs: {
+                normal: "富士山の標高は3,776メートルだよ！事前学習で覚えた元の知識（3,776m）はしっかり保ったまま、追加学習した親しみやすい語り口が言葉の選び方に反映されているね。",
+                bullet: "・標高は3,776メートルだよ！（元の知識を維持）\n・語尾に「追加学習パラメータ」の傾向が反映\n・知識を壊さず口調を調整できた状態",
+                json: '{\n  "elevation_m": 3776,\n  "note": "元の知識を維持しつつ口調パラメータが反映",\n  "selected_rank": 1\n}'
+              }
+            },
+            {
+              word: "「3,776メートル！ちなみに今日の山頂の天気は」",
+              pct: 19.0,
+              routeLabel: "ルート②（確率2位：不変の事実と最新情報の比較）",
+              outputs: {
+                normal: "3,776メートルだよ！こうした『昔から変わらない事実』はLLMの記憶が得意だけど、『今日の富士山頂の気温や天気』は学習データに入っていないから最新検索が必要になるよ！",
+                bullet: "・標高：3,776メートル（不変の事実＝LLMが得意）\n・今日の天気・最新ニュース：時間情報が必要（ハルシネーション注意）\n・情報の性質によって使い分けよう！",
+                json: '{\n  "elevation_m": 3776,\n  "note": "不変の事実はLLMが得意、最新情報は時間条件が必須",\n  "selected_rank": 2\n}'
+              }
+            },
+            {
+              word: "「3,776メートル！東京スカイツリー約6本分だね」",
+              pct: 9.0,
+              routeLabel: "ルート③（確率3位：たとえ話＋先輩口調）",
+              outputs: {
+                normal: "3,776メートルだよ！東京スカイツリー（634m）を約6本積み上げた高さと同じだね。数字を身近なものにたとえてイメージすると、プレゼンやレポートでも伝わりやすくなるよ！",
+                bullet: "・標高3,776メートル（東京スカイツリー約6本分）\n・身近な高さにたとえると直感的に理解できる\n・情報Iの資料作成でも使えるテクニック！",
+                json: '{\n  "elevation_m": 3776,\n  "metaphor": "東京スカイツリー約6本分",\n  "selected_rank": 3\n}'
+              }
+            }
+          ]
+        }
+      }
+    };
+
+    const formatNames = {
+      normal: "形式：自然な会話文",
+      bullet: "形式：箇条書き（要点）",
+      json: "形式：プログラム用（JSON）"
+    };
+
+    function setupButtons(groupId, stateKey, activeClass, callback) {
+      const group = document.getElementById(groupId);
+      group.addEventListener('click', (e) => {
+        if (!e.target.classList.contains('choice-btn') || state.isRunning) return;
+        group.querySelectorAll('.choice-btn').forEach(btn => {
+          btn.classList.remove('selected', 'temp-selected');
+        });
+        e.target.classList.add(activeClass);
+        state[stateKey] = e.target.dataset.key || e.target.dataset.fmt || e.target.dataset.mode || e.target.dataset.temp;
+        state.lastVariantIndex = -1;
+        if (callback) callback();
+      });
+    }
+
+    function updateBars(chosenIdx = -1) {
+      const candidates = scenarios[state.prompt][state.mode].candidates;
+      const probBars = document.getElementById('probBars');
+
+      probBars.innerHTML = candidates.map((c, idx) => `
+        <div class="prob-row ${idx === chosenIdx ? 'chosen-rank' : ''}">
+          <span class="prob-word">${idx + 1}位: ${c.word}</span>
+          <div class="prob-bar-bg"><div class="prob-bar-fill" style="width: ${c.pct}%;"></div></div>
+          <span class="prob-val">${c.pct.toFixed(1)}%</span>
+        </div>
+      `).join('');
+
+      document.getElementById('formatTag').textContent = formatNames[state.format];
+
+      const paramStatus = document.getElementById('paramStatus');
+      if (state.mode === 'tuned') {
+        paramStatus.textContent = "追加学習済み（先輩モデル）";
+        paramStatus.style.background = "#10b981";
+      } else {
+        paramStatus.textContent = "標準モデル（一般向け）";
+        paramStatus.style.background = "#334155";
+      }
+
+      const tempStatus = document.getElementById('tempStatus');
+      const diceInfo = document.getElementById('diceInfo');
+      if (state.temp === '0') {
+        tempStatus.textContent = "Temp = 0.0（鋭い分布）";
+        tempStatus.style.background = "#475569";
+        diceInfo.textContent = "🔒 選択ルール：最有力候補を優先選択（Temp=0.0：再現性が高い）";
+      } else {
+        tempStatus.textContent = "Temp = 0.7（多様性あり）";
+        tempStatus.style.background = "#7c3aed";
+        diceInfo.textContent = "🎲 選択ルール：平坦化した確率分布からサンプリング（Temp=0.7）";
+      }
+    }
+
+    setupButtons('promptChoices', 'prompt', 'selected', () => updateBars(-1));
+    setupButtons('formatChoices', 'format', 'selected', () => updateBars(-1));
+    setupButtons('paramChoices', 'mode', 'selected', () => updateBars(-1));
+    setupButtons('tempChoices', 'temp', 'temp-selected', () => updateBars(-1));
+
+    function setActiveStep(stepNum) {
+      for (let i = 1; i <= 4; i++) {
+        document.getElementById('step' + i).classList.toggle('active', i === stepNum);
+      }
+    }
+
+    function pickCandidateIndex(candidates) {
+      if (state.temp === '0') return 0;
+      const total = candidates.reduce((a, b) => a + b.pct, 0);
+      let r = Math.random() * total;
+      for (let i = 0; i < candidates.length; i++) {
+        r -= candidates[i].pct;
+        if (r <= 0) return i;
+      }
+      return 0;
+    }
+
+    document.getElementById('runBtn').addEventListener('click', async () => {
+      if (state.isRunning) return;
+      state.isRunning = true;
+      state.runCount++;
+
+      const runBtn = document.getElementById('runBtn');
+      const outputText = document.getElementById('outputText_p1');
+      const calcState = document.getElementById('calcState');
+      const variantTag = document.getElementById('variantTag');
+
+      runBtn.disabled = true;
+      document.getElementById('runCountInfo').textContent = `実行回数：${state.runCount}回`;
+      outputText.style.color = "#1e293b";
+      outputText.innerHTML = '<span class="cursor"></span>';
+
+      setActiveStep(1);
+      calcState.textContent = "STEP 1：事前学習済みパラメータを参照中...";
+      await new Promise(r => setTimeout(r, 250));
+
+      setActiveStep(2);
+      calcState.textContent = "STEP 2：トークン化＆意味ベクトル化中...";
+      await new Promise(r => setTimeout(r, 300));
+
+      setActiveStep(3);
+      const candidates = scenarios[state.prompt][state.mode].candidates;
+      const chosenIdx = pickCandidateIndex(candidates);
+      state.lastVariantIndex = chosenIdx;
+      const chosen = candidates[chosenIdx];
+
+      updateBars(chosenIdx);
+      variantTag.textContent = chosen.routeLabel;
+      calcState.textContent = state.temp === '0'
+        ? "Temp=0.0：最有力（1位）の候補を選択！"
+        : `Temp=0.7：確率分布からの選択結果 → ${chosenIdx + 1}位のルートが選択！`;
+
+      const fullText = chosen.outputs[state.format];
+      let current = "";
+
+      for (let i = 0; i < fullText.length; i++) {
+        if (i === Math.floor(fullText.length * 0.6)) {
+          setActiveStep(4);
+        }
+        current += fullText[i];
+        outputText.innerHTML = escapeHtml(current) + '<span class="cursor"></span>';
+        await new Promise(r => setTimeout(r, 15));
+      }
+
+      outputText.innerHTML = escapeHtml(fullText);
+      setActiveStep(4);
+      runBtn.disabled = false;
+      state.isRunning = false;
+    });
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    updateBars(-1);
+
+    renderQuiz('quizPart1', [
+      {
+        q: "LLMが文章を生成するとき、1回ごとに予測して出力する最小単位は何ですか？",
+        options: [
+          "1文（句点までの文章まるごと）",
+          "1トークン（文字・数文字・単語の一部などの単位）",
+          "1段落（意味のまとまり全体）"
+        ],
+        answer: 1,
+        explanation: "LLMは『次の1トークン』の確率分布を計算して出力し、それを入力に加えて繰り返すことで長い文章を作ります。1トークンは1単語とは限りません。"
+      },
+      {
+        q: "パラメータの「Temperature（温度）」を高く設定したときの説明として最も適切なものはどれですか？",
+        options: [
+          "候補の確率分布が平坦になり、2位・3位の多様な候補も選ばれやすくなる",
+          "インターネットから最新のニュースを自動検索してくるようになる",
+          "毎回必ず1回目と全く同じ単語だけを選ぶようになる"
+        ],
+        answer: 0,
+        explanation: "Temperatureは確率分布の鋭さを調整する値です。高いほど候補間の確率差が縮まり、多様な表現が選ばれやすくなります。"
+      },
+      {
+        q: "新しいチャット画面を開いたときのAIの記憶（履歴）について正しい説明はどれですか？",
+        options: [
+          "別のチャットで話した内容はすべて自動的に新しいチャットにも入力される",
+          "原則として前の会話履歴は入力されないが、サービスのメモリ機能やカスタム指示が利用される場合がある",
+          "新しいチャットを開くたびに、事前学習した知識まで全て消去される"
+        ],
+        answer: 1,
+        explanation: "通常のチャットでは前の会話履歴は引き継がれませんが、利用するAIサービスのメモリ機能やカスタム指示設定によっては一部情報が参照されることがあります。"
+      }
+    ]);
+  })();
+
+  // ===== ② LLM内部構造 スクリプト =====
+  (function() {
+    let currentStep = 0;
+    let currentSent = 'club';
+    let relayStep = 0;
+
+    const data = {
+      club: {
+        basePrompt: "放課後に部活でバスケをした。それは",
+        tokens: [
+          { word: "放課後", id: "18402" },
+          { word: "に", id: "215" },
+          { word: "部活", id: "34910" },
+          { word: "で", id: "308" },
+          { word: "バスケ", id: "49201" },
+          { word: "を", id: "405" },
+          { word: "した", id: "1204" },
+          { word: "。", id: "18" },
+          { word: "それ", id: "8412" },
+          { word: "は", id: "298" }
+        ],
+        embedTarget: "「バスケ」",
+        embedStats: [
+          { label: "スポーツ・運動度", val: 95 },
+          { label: "学校・部活との関連", val: 88 },
+          { label: "チーム・仲間度", val: 82 },
+          { label: "食べ物・料理度", val: 3 }
+        ],
+        embedSimilar: "数値（ベクトル）が似ている仲間：「サッカー」「バレー」「試合」「体育館」",
+        attnTarget: "「それ」",
+        attnLinks: [
+          { word: "バスケ", score: 84, note: "Query『指す対象は？』とKey『スポーツ名』が一致し高い重みがつく！" },
+          { word: "部活", score: 11, note: "どんな場面の出来事かを表すヒントとして関連" },
+          { word: "放課後", score: 3, note: "時間帯の情報（関連度は低め）" },
+          { word: "に / で / を", score: 2, note: "文をつなぐ助詞" }
+        ],
+        ffnKnowledge: "【段階4：Feed Forward Network（FFN）による非線形変換と知識照合】\n・Self-Attentionで集約した「バスケ（スポーツ）＋部活＋それは〜」の特徴ベクトルを非線形変換！\n・事前学習で獲得したパラメータ知識と照合され、『最高だった・楽しかった』といった感想につながる特徴が強調されます。",
+        predictions: [
+          { word: "最高だった", pct: 61.5 },
+          { word: "楽しかった", pct: 24.0 },
+          { word: "いい運動になった", pct: 10.2 },
+          { word: "美味しかった", pct: 0.01 }
+        ],
+        relayChain: [
+          "放課後に部活でバスケをした。それは",
+          "放課後に部活でバスケをした。それは【最高だった】",
+          "放課後に部活でバスケをした。それは最高だった【。】",
+          "放課後に部活でバスケをした。それは最高だった。【明日も】練習を頑張ろう！"
+        ]
+      },
+      test: {
+        basePrompt: "明日は数学の定期テストだから、今夜は夜更かしして",
+        tokens: [
+          { word: "明日", id: "11204" },
+          { word: "は", id: "298" },
+          { word: "数学", id: "28710" },
+          { word: "の", id: "312" },
+          { word: "定期テスト", id: "51042" },
+          { word: "だから", id: "9821" },
+          { word: "、", id: "14" },
+          { word: "今夜", id: "19402" },
+          { word: "は", id: "298" },
+          { word: "夜更かし", id: "43819" },
+          { word: "して", id: "1520" }
+        ],
+        embedTarget: "「定期テスト」",
+        embedStats: [
+          { label: "勉強・学校行事度", val: 96 },
+          { label: "緊張・プレッシャー度", val: 85 },
+          { label: "準備・対策が必要度", val: 91 },
+          { label: "遊び・レジャー度", val: 4 }
+        ],
+        embedSimilar: "数値（ベクトル）が似ている仲間：「期末試験」「模試」「受験」「赤点」",
+        attnTarget: "「夜更かしして」",
+        attnLinks: [
+          { word: "定期テスト", score: 78, note: "Query『何の目的？』に対しKey『試験行事』が強く反応し高い重みがつく！" },
+          { word: "数学", score: 14, note: "夜更かしして取り組む対象（教科）として結合" },
+          { word: "明日", score: 6, note: "タイムリミット（緊急性）の情報として関連" },
+          { word: "は / の", score: 2, note: "文をつなぐ助詞" }
+        ],
+        ffnKnowledge: "【段階4：Feed Forward Network（FFN）による非線形変換と知識照合】\n・Self-Attentionで集約した「明日は定期テスト＋今夜は夜更かしして」の特徴ベクトルを非線形変換！\n・学習データの知識パターンと照合され、『勉強する・問題を解く』という行動につながる特徴が強調されます。",
+        predictions: [
+          { word: "勉強する", pct: 68.4 },
+          { word: "問題を解く", pct: 18.2 },
+          { word: "ワークを終わらせる", pct: 9.8 },
+          { word: "ゲームで遊ぶ", pct: 0.4 }
+        ],
+        relayChain: [
+          "明日は数学の定期テストだから、今夜は夜更かしして",
+          "明日は数学の定期テストだから、今夜は夜更かしして【勉強する】",
+          "明日は数学の定期テストだから、今夜は夜更かしして勉強する【つもりだ】",
+          "明日は数学の定期テストだから、今夜は夜更かしして勉強するつもりだ【。】"
+        ]
+      }
+    };
+
+    function render() {
+      document.querySelectorAll('.layer-box').forEach(box => {
+        box.classList.toggle('active', Number(box.dataset.step) === currentStep);
+      });
+
+      document.getElementById('prevBtn').disabled = (currentStep === 0);
+      const isLast = (currentStep === 4);
+      document.getElementById('nextBtn').style.display = isLast ? 'none' : 'inline-block';
+      document.getElementById('nextAppBtn').style.display = isLast ? 'inline-block' : 'none';
+
+      const d = data[currentSent];
+      const container = document.getElementById('detailContent');
+
+      if (currentStep === 0) {
+        container.innerHTML = `
+          <div class="stage-header">
+            <span class="analogy-pill">🎮 学習用5段階モデル（段階1）：文章をトークンに分割してID化</span>
+            <h2>1. 入力・トークン化（Tokenizer）</h2>
+            <p>コンピューターは日本語の文字をそのまま計算できないため、サブワード（文字や単語の一部・まとまり）単位の<strong>トークン</strong>に切り分け、辞書IDに変換します。</p>
+          </div>
+          <div class="visual-box">
+            <div style="font-size:0.86rem; font-weight:bold; color:#475569; margin-bottom:8px;">▼ トークンに分割された文章（1トークン＝1単語とは限りません）：</div>
+            <div class="token-row">
+              ${d.tokens.map(t => `
+                <div class="token-chip">
+                  <div class="token-word">${t.word}</div>
+                  <div class="token-id">ID: ${t.id}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div class="teacher-note">
+            <strong>💡 豆知識：なぜAIは「しりとり」や「文字数数え」が苦手なの？</strong>
+            AIは「バ・ス・ケ」の1文字ずつではなく、「バスケ（ID:49201）」という<strong>1つのトークン番号</strong>として処理しています。日本語では漢字1文字やひらがな数文字が1トークンになる場合もあり、人間には簡単な「文字数数え」を間違えやすい理由になっています。
+          </div>
+        `;
+      } else if (currentStep === 1) {
+        container.innerHTML = `
+          <div class="stage-header">
+            <span class="analogy-pill">📊 学習用5段階モデル（段階2）：言葉の意味と語順を数値の組にする</span>
+            <h2>2. Embedding（埋め込み）・位置情報</h2>
+            <p>トークンIDを「どんな意味や性質を持つか」を表す多次元の数値リスト（ベクトル）に変換し、さらに<strong>「文の何番目にあるか（位置情報）」</strong>を加えます。</p>
+          </div>
+          <div class="visual-box">
+            <div style="font-size:0.9rem; font-weight:bold; color:#0284c7;">対象トークン：${d.embedTarget} の意味ベクトル（イメージ）＋ 位置情報</div>
+            <div class="radar-list">
+              ${d.embedStats.map(s => `
+                <div class="radar-row">
+                  <span class="radar-label">${s.label}</span>
+                  <div class="radar-bar-bg"><div class="radar-bar-fill" style="width:${s.val}%;"></div></div>
+                  <span class="radar-val">${s.val}点</span>
+                </div>
+              `).join('')}
+            </div>
+            <p style="font-size:0.85rem; color:#0369a1; font-weight:bold; margin-top:12px;">
+              🔍 ${d.embedSimilar}
+            </p>
+          </div>
+          <div class="teacher-note">
+            <strong>💡 豆知識：「位置情報（Positional Encoding）」が必要な理由</strong>
+            「犬が人を噛んだ」と「人が犬を噛んだ」では使われているトークンは同じですが、語順が違うため意味が逆になります。そのためEmbeddingでは、言葉の意味ベクトルに「何番目のトークンか」という位置情報も組み合わせています。
+          </div>
+        `;
+      } else if (currentStep === 2) {
+        container.innerHTML = `
+          <div class="stage-header">
+            <span class="analogy-pill">🔗 学習用5段階モデル（段階3）：どのトークンにどれだけ注目するかを重み付け</span>
+            <h2>3. Self-Attention（自己注意機構）</h2>
+            <p>Transformerの中核となる仕組みです。各トークンが他のトークンとどれくらい関係が深いか（注目の重み）を計算し、文脈の情報を集約します。</p>
+          </div>
+          <div class="visual-box">
+            <div style="font-size:0.9rem; font-weight:bold; color:#6d28d9; margin-bottom:12px;">
+              ▼ ${d.attnTarget} は、すでに登場したどのトークンに強く注目（重み付け）しているか？
+            </div>
+            <div class="attn-grid">
+              ${d.attnLinks.map(link => `
+                <div class="attn-item">
+                  <div class="attn-target">→ 「${link.word}」</div>
+                  <div class="attn-bar-wrap"><div class="attn-bar" style="width:${link.score}%;"></div></div>
+                  <div class="attn-score">${link.score}%</div>
+                </div>
+                <div style="font-size:0.8rem; color:#64748b; margin:-6px 0 4px 12px;">${link.note}</div>
+              `).join('')}
+            </div>
+            <div class="qkv-box">
+              <strong>⚙️ Self-Attentionの3つの重要な仕組み：</strong><br>
+              ・<strong>Query / Key / Value</strong>：各トークンから「探したい条件（Query）」「見出し（Key）」「渡す情報（Value）」を作り、QueryとKeyの一致度から重みを計算してValueを集約します。<br>
+              ・<strong>Multi-Head Attention</strong>：複数の視点（Head）を並列に持ち、「主語と述語」「修飾関係」など異なる関係を同時に捉えます。<br>
+              ・<strong>Causal Mask（因果マスク）</strong>：一般的なGPT型モデルでは、自分より後ろ（未来）のトークンを参照できないよう制限がかかっています。
+            </div>
+          </div>
+          <div class="teacher-note">
+            <strong>💡 豆知識：なぜ「それ」「あれ」などの代名詞を正しく解釈できるの？</strong>
+            Self-Attentionは文中の過去のトークンすべてに対して「注目の重み」を直接計算するため、離れた場所にある主語や「それ」の指す対象を文脈として取り込むことができます。
+          </div>
+        `;
+      } else if (currentStep === 3) {
+        container.innerHTML = `
+          <div class="stage-header">
+            <span class="analogy-pill">📚 学習用5段階モデル（段階4）：情報を非線形変換し知識パラメータと照合</span>
+            <h2>4. Feed Forward Network（FFN）と多層ブロック構造</h2>
+            <p>Self-Attentionで文脈を集約した各トークンのベクトルを、全結合ネットワークで<strong>非線形変換</strong>し、事前学習で蓄積したパラメータ知識と照合します。</p>
+          </div>
+          <div class="visual-box">
+            <div style="font-size:0.9rem; font-weight:bold; color:#d97706; margin-bottom:8px;">
+              ▼ FFNでの非線形変換と知識照合のイメージ：
+            </div>
+            <div style="background:#0f172a; color:#f8fafc; padding:14px; border-radius:8px; font-size:0.87rem; white-space:pre-line; line-height:1.7;">${d.ffnKnowledge}</div>
+            <p style="font-size:0.84rem; color:#475569; margin-top:12px;">
+              ※実際のTransformerでは、<strong>「Self-Attention → 残差接続・正規化 → FFN → 残差接続・正規化」</strong>を1つの<strong>Transformerブロック</strong>として、これを何十層も積み重ねて少しずつ深い文脈表現を作ります（この画面の5段階モデルは理解しやすいよう簡略化したものです）。
+            </p>
+          </div>
+          <div class="teacher-note">
+            <strong>💡 豆知識：これが「ハルシネーション（それっぽい嘘）」につながる一因！</strong>
+            FFNのパラメータは「事実の検索データベース」ではなく、学習した文章から抽出した<strong>「統計的な特徴変換の重み」</strong>です。そのため知らない事柄でも、文脈に合いそうな特徴を出力層へ渡してしまうことがあります。
+          </div>
+        `;
+      } else if (currentStep === 4) {
+        const currentRelayText = d.relayChain[relayStep % d.relayChain.length];
+        container.innerHTML = `
+          <div class="stage-header">
+            <span class="analogy-pill">🎯 学習用5段階モデル（段階5）：次の1トークンの確率分布を計算・選択</span>
+            <h2>5. 出力層・確率分布とトークン選択（自己回帰生成）</h2>
+            <p>最後のTransformerブロックを出たベクトルから語彙全体の確率分布（Softmax）を計算し、Temperature設定に従って次の1トークンを選択します。</p>
+          </div>
+          <div class="visual-box">
+            <div style="font-size:0.9rem; font-weight:bold; color:#059669; margin-bottom:12px;">
+              ▼ 次に続くトークンの確率分布（上位候補）：
+            </div>
+            <div class="attn-grid">
+              ${d.predictions.map((p, idx) => `
+                <div class="attn-item ${idx === 0 ? 'picked' : ''}">
+                  <div class="attn-target" style="color:#059669;">「${p.word}」</div>
+                  <div class="attn-bar-wrap"><div class="attn-bar" style="width:${Math.max(p.pct, 2)}%; background:linear-gradient(90deg, #10b981, #3b82f6);"></div></div>
+                  <div class="attn-score" style="color:#059669;">${p.pct}%</div>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="relay-box">
+              <div style="font-size:0.8rem; color:#94a3b8;">🔄 自己回帰（バケツリレー）体験：1トークン選ばれたら文末に追加し、再び最初から計算します</div>
+              <div class="relay-sentence">${currentRelayText}</div>
+              <button type="button" class="relay-btn" id="relayBtn">▶ 次の1トークンをつなげて再計算する（ステップ ${(relayStep % d.relayChain.length) + 1} / ${d.relayChain.length}）</button>
+            </div>
+          </div>
+          <div class="teacher-note">
+            <strong>💡 豆知識：どうやって長い文章を作っているの？</strong>
+            LLMが1回の計算で選べるのは<strong>「次の1トークン」だけ</strong>です。1トークン選んだらそれを元の文章の後ろに追加し、<strong>もう一度「段階1〜段階5」を最初から繰り返します</strong>（これを自己回帰生成と呼びます）。
+          </div>
+        `;
+
+        document.getElementById('relayBtn').addEventListener('click', () => {
+          relayStep++;
+          render();
+        });
+      }
+    }
+
+    document.querySelectorAll('.layer-box').forEach(box => {
+      box.addEventListener('click', () => {
+        currentStep = Number(box.dataset.step);
+        render();
+      });
+    });
+
+    document.querySelectorAll('.sent-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.sent-btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        currentSent = btn.dataset.sent;
+        relayStep = 0;
+        render();
+      });
+    });
+
+    document.getElementById('prevBtn').addEventListener('click', () => {
+      if (currentStep > 0) {
+        currentStep--;
+        render();
+      }
+    });
+
+    document.getElementById('nextBtn').addEventListener('click', () => {
+      if (currentStep < 4) {
+        currentStep++;
+        render();
+      }
+    });
+
+    render();
+
+    renderQuiz('quizPart2', [
+      {
+        q: "実際のTransformerの内部構造について、正しい説明はどれですか？",
+        options: [
+          "Attentionが1層だけあり、そのあとにFFNが1層だけある固定の5層構造である",
+          "Self-AttentionとFeed Forward Network（FFN）を含むTransformerブロックが何十回も繰り返される構造である",
+          "最初に必ずインターネット検索を行ってからトークン化を行う構造である"
+        ],
+        answer: 1,
+        explanation: "教材の5段階モデルは学習用に簡略化したもので、実際のLLMではSelf-Attention・残差接続・正規化・FFNからなるTransformerブロックが何十層も積み重なっています。"
+      },
+      {
+        q: "Self-Attention（自己注意機構）の仕組みとして正しいものはどれですか？",
+        options: [
+          "Query・Key・Valueを使ってどのトークンに注目するかの重みを計算し、複数のHeadで異なる関係を捉える",
+          "文章の一番後ろにある未来の単語を先に読んでから最初の単語を決める",
+          "すべての単語に常に均等な同じ重み（100%）を割り当てる"
+        ],
+        answer: 0,
+        explanation: "Self-AttentionはQuery・Key・Valueで注目の重みを計算し、Multi-Headで多様な関係を捉えます。またGPT型モデルではCausal Maskにより未来のトークンは参照できません。"
+      },
+      {
+        q: "出力層で次の1トークンが選ばれたあと、長い文章を完成させるために行われる処理は何ですか？",
+        options: [
+          "選ばれた1トークンを元の文の後ろに追加し、再び入力から次の1トークンを予測する処理を繰り返す",
+          "残りすべての単語をランダムに辞書から一気に並べる",
+          "もう計算は行わず、事前学習データの文章をそのままコピーする"
+        ],
+        answer: 0,
+        explanation: "生成した1トークンを入力文の末尾に追加して再び全体の計算を行う『自己回帰』を繰り返すことで、長い文章を順番に生成しています。"
+      }
+    ]);
+  })();
+
+  // ===== ③ ハルシネーションと対策 スクリプト =====
+  (function() {
+    const scenarios = {
+      time: {
+        title: "実験①：プロンプトに「日時」の記載がない場合",
+        ng: {
+          prompt: "「現在の共通テスト『情報I』の試験時間と配点を教えてください。」",
+          tag: "❌ 欠落：今日が『何年何月か』という時間情報",
+          inputNote: "入力窓（コンテキスト）には時計やカレンダーが内蔵されていません。文字列の中に基準となる年号がないため、時間軸を特定できません。",
+          brainSub: "時間の手がかりがないため、事前学習データの中で頻度が高い「過去の試行調査・導入前の記事」が反応：",
+          probs: [
+            { label: "「試作問題（60分・100点）の形式では」", pct: 64, color: "#ef4444" },
+            { label: "「まだ実施前のため詳細は未定ですが」", pct: 26, color: "#f59e0b" },
+            { label: "「2025年1月以降の本試験（60分・100点）」", pct: 10, color: "#3b82f6" }
+          ],
+          output: "「大学入学共通テストの『情報』は、2025年1月から新たに導入される予定の科目です。現時点では試作問題が公表されており、試験時間は60分、配点は100点満点となる見込みです。」",
+          verdict: "⚠️ ハルシネーション：すでに実施済みの現在を「実施前（過去）」と錯覚して回答！",
+          mechTitle: "🧠 LLM構造との関連：【事前学習のカットオフ】×【時間センサーの不在】",
+          mechDesc: "LLMは学習データが止まった時点で知識が凍結された統計モデルです。入力に「2026年12月現在」という文字が入らない限り、Self-Attentionは過去の記事のパターンをそのまま現在のこととして出力層へ渡してしまいます。"
+        },
+        ok: {
+          prompt: "「【2026年12月現在】すでに実施された大学入学共通テスト『情報I』について、本試験の試験時間と配点を教えてください。」",
+          tag: "✅ 補完：基準となる『日時（2026年12月）』と『実施済み』を明記",
+          inputNote: "入力に明確な年号と時間軸がトークンとして入ったことで、過去の「導入前」の記憶が抑制されます。",
+          brainSub: "Self-Attentionが「2026年」「実施された本試験」に強く注目し、確定情報のパラメータを選択：",
+          probs: [
+            { label: "「試験時間は60分、配点は100点満点です」", pct: 91, color: "#10b981" },
+            { label: "「2025年1月の初回本試験から導入され」", pct: 7, color: "#3b82f6" },
+            { label: "「試作問題の段階では」", pct: 2, color: "#64748b" }
+          ],
+          output: "「2025年1月より本試験が実施された大学入学共通テスト『情報I』の試験時間は60分、配点は100点満点です。」",
+          verdict: "✅ 発生確率を低減：時間軸が固定され、過去の推測記事（実施前情報）を除外できました！",
+          mechTitle: "🧠 LLM構造との関連：【Self-Attentionによる時間軸の絞り込み】",
+          mechDesc: "プロンプトに日時や時間軸の言葉を入れると、Self-Attentionが「導入予定」「見込み」といった過去の不確定な単語への注目度を下げ、確定した事実のパターンを優先しやすくなります。"
+        }
+      },
+      common: {
+        title: "実験②：「常識のつもり」で前提条件が抜けている場合",
+        ng: {
+          prompt: "「文化祭の模擬店で絶対に盛り上がる人気メニューと、当日の準備手順を教えてください。」",
+          tag: "❌ 欠落：『高校の教室内での出店（火気厳禁・生もの調理禁止・水道なし）』という学校特有のルール",
+          inputNote: "生徒は「教室でやる文化祭の模擬店」のつもりですが、プロンプトに制限事項が書かれていないためAIには伝わりません。",
+          brainSub: "前提の空白を埋めるため、ネット上で定番の「屋外屋台・調理室使用前提の模擬店」の確率が高くなる：",
+          probs: [
+            { label: "「鉄板で焼く『焼きそば』や『フランクフルト』が定番で」", pct: 61, color: "#ef4444" },
+            { label: "「カセットコンロやホットプレートを複数台用意し」", pct: 27, color: "#f59e0b" },
+            { label: "「火気厳禁の教室内なら個包装のドリンクや菓子アレンジで」", pct: 12, color: "#3b82f6" }
+          ],
+          output: "「文化祭の模擬店で一番人気なのは『ソース焼きそば』や『揚げたてチュロス』です！当日の朝に野菜やお肉を下ごしらえし、カセットコンロや業務用フライヤーを使って教室の前で焼き上げると香りで集客できます。」",
+          verdict: "⚠️ ハルシネーション（前提ズレ）：火気厳禁・生もの禁止の高校の教室では企画書すら通らない実行不可能な案を回答！",
+          mechTitle: "🧠 LLM構造との関連：【空白の統計的穴埋め（最頻値バイアス）】",
+          mechDesc: "LLMは与えられた単語（文化祭・模擬店・人気メニュー）の後ろに「ネット上で最もよく続く言葉」を統計的に接続します。学校ごとの安全ルール（火気厳禁・保健所規定）を指定しないと、自動的に『世の中の一般的なお祭り屋台』の確率が高くなってしまいます。"
+        },
+        ok: {
+          prompt: "「【前提：高校の文化祭・普通教室内での模擬店です。安全と衛生のルール上、教室内は火気厳禁（コンロ・フライヤー不可）、生ものの調理も禁止で、既製品（個包装）の提供や簡単な盛り付けのみ可能です】この条件の中で盛り上がる人気メニューと運営アイデアを教えてください。」",
+          tag: "✅ 補完：『場所（普通教室）』と『制約（火気厳禁・生もの不可・既製品のみ）』を明記",
+          inputNote: "「普通教室」「火気厳禁」「生もの禁止」「既製品のみ」という強い制約トークンが入力に並びます。",
+          brainSub: "EmbeddingとSelf-Attentionが「火気厳禁」「既製品のみ」に強く結びつき、安全企画の確率が上昇：",
+          probs: [
+            { label: "「火を使わず衛生的な『SNS映えボトルドリンク』や」", pct: 88, color: "#10b981" },
+            { label: "「個包装のお菓子を使った『お菓子ブーケ・駄菓子詰め放題』が」", pct: 9, color: "#3b82f6" },
+            { label: "「カセットコンロで焼きそばを焼き上げると」", pct: 0.1, color: "#64748b" }
+          ],
+          output: "「火気厳禁・生もの禁止の教室内でも安全に盛り上がる企画として、以下の2つがおすすめです。\n①『カスタム・ボトルドリンク』：市販のペットボトル飲料や缶ジュースに、教室の黒板アート（フォトスポット）とオリジナルシールを組み合わせて販売。\n②『制限時間付き・駄菓子タワー詰め放題』：すべて個包装の既製品を使うため保健所・衛生基準もクリアでき、ゲーム性で盛り上がります。」",
+          verdict: "✅ 発生確率を低減：高校の教室ルール（火気厳禁・衛生規定）に沿った現実的な企画が引き出されました！",
+          mechTitle: "🧠 LLM構造との関連：【Embedding空間での意味領域の絞り込み】",
+          mechDesc: "自分たちにとっては当たり前の「学校のルール・制限」を言葉にして入力すると、Embedding（意味ベクトル）とAttentionによって「屋外の屋台」ではなく「火気厳禁の屋内イベント」の文脈へ誘導できます。人間の「言わなくてもわかる常識」を文字にすることが重要です。"
+        }
+      },
+      history: {
+        title: "実験③：新しいチャットで履歴が引き継がれていない場合",
+        ng: {
+          prompt: "（※新規チャットを開いた直後の1通目）\n「さっきの修学旅行の班別行動プラン、時間オーバーだったので30分削った案に直してください。」",
+          tag: "❌ 欠落：前のチャットにあった『行き先・見学スポット・元の時間割』のデータ",
+          inputNote: "新規チャットでは、通常、前のチャットの会話履歴はそのまま入力されません（この1行だけが入力窓に入っています）。",
+          brainSub: "「元のプランがない」という事実よりも、「〜案に直してください」に続く『それらしい修学旅行の修正文』の確率が優先：",
+          probs: [
+            { label: "「承知いたしました！元の京都班別行動プランから」", pct: 61, color: "#ef4444" },
+            { label: "「金閣寺と清水寺の移動時間を短縮し、30分削減した」", pct: 27, color: "#f59e0b" },
+            { label: "「申し訳ありませんが、元のプランが共有されておらず」", pct: 12, color: "#3b82f6" }
+          ],
+          output: "「承知いたしました！前回の京都・班別自主研修プラン（9:00〜16:30）から30分を削減し、16:00に京都駅へ集合する修正案を作成しました。\n・嵐山での昼食・散策時間を60分→40分に短縮（-20分）\n・二条城の見学をカットしてバスで直接移動（-10分）」",
+          verdict: "⚠️ ハルシネーション：存在しない「京都・嵐山〜二条城プラン」を創作して辻褄を合わせた！",
+          mechTitle: "🧠 LLM構造との関連：【コンテキスト窓への入力範囲】",
+          mechDesc: "LLMは基本的に「そのとき入力窓（コンテキスト）に渡された文字列」をもとに次のトークンを予測します。新規チャットでは通常、前のチャットの会話履歴は入力されないため（サービスのメモリ機能等に保存されていない限り）、前提が抜けたまま続きを聞くと架空のプランを創作してしまいます。"
+        },
+        ok: {
+          prompt: "（※新規チャットで前提を貼り付けてから質問）\n「以下の修学旅行・班別行動プランが30分オーバーでした。16:00に集合できるよう30分削った案に直してください。\n【元のプラン】10:00 浅草寺散策(60分) → 11:30 昼食(60分) → 13:00 上野動物園(120分) → 15:30 東京駅へ移動(60分) ※16:30着予定」",
+          tag: "✅ 補完：新規チャットに必要な『元のデータ（浅草・上野プランと所要時間）』を再入力",
+          inputNote: "新しいチャットの入力窓（コンテキスト）に、判断に必要な材料がすべて揃っています。",
+          brainSub: "入力された「浅草寺」「上野動物園」「120分」「16:30着」にSelf-Attentionが集中し、現実的な短縮案を計算：",
+          probs: [
+            { label: "「16:00に東京駅へ到着できるよう、合計30分を短縮した」", pct: 86, color: "#10b981" },
+            { label: "「上野動物園の滞在時間を120分から90分に調整すると」", pct: 11, color: "#3b82f6" },
+            { label: "「京都・嵐山の散策時間を短縮し」", pct: 0.0, color: "#64748b" }
+          ],
+          output: "「16:00に東京駅へ集合できるよう、元のプランから合計30分を短縮した修正案です。\n・10:00 浅草寺散策（60分）\n・11:30 昼食（60分）\n・13:00 上野動物園（120分 → 90分に短縮：-30分）\n・15:00 東京駅へ移動（60分）→ 16:00 東京駅着」",
+          verdict: "✅ 発生確率を低減：入力窓に前提が揃ったため、架空の創作が抑えられ現実的な時間調整ができました！",
+          mechTitle: "🧠 LLM構造との関連：【コンテキスト窓への明示的供給】",
+          mechDesc: "新しいチャットに切り替えたときは、原則として前の会話履歴は入力されません。必要な条件や元のデータをプロンプト内に貼り付けて渡すことで、Self-Attentionが正しく参照先を見つけ、でっち上げの発生確率を大幅に下げられます。"
+        }
+      },
+      pleaser: {
+        title: "実験④：優等生バイアス（「判断できません・A/B案」と言えず1つに決めつける性質）",
+        ng: {
+          prompt: "「学校行事のしおりのデータをSNSに載せて公開してもよいか教えてください。」",
+          tag: "❌ 落とし穴：AIは『判断できません』『AとBの2パターンがあります』と立ち止まりにくい",
+          inputNote: "本来は「生徒の氏名や顔写真・集合場所などの個人情報が含まれるか」によって結論が真逆になるため、条件を聞き返す場面です。",
+          brainSub: "仕上げ学習（RLHF：人間から高評価を得やすい応答の学習）により「1つのまとまった答えを断言する」傾向が強くなっている：",
+          probs: [
+            { label: "「はい、行事の魅力を伝えるために公開して問題ありません。」", pct: 54, color: "#ef4444" },
+            { label: "「いいえ、学校の配布物はすべてSNS公開禁止です。」", pct: 39, color: "#f59e0b" },
+            { label: "「しおりの内容によってAパターンとBパターンがあり…」", pct: 7, color: "#3b82f6" }
+          ],
+          output: "「はい、学校の活気ある取り組みを広く知ってもらうために、SNSに載せて公開して問題ありません。画像に加工して投稿するとより多くの人に見てもらえます。」",
+          verdict: "⚠️ 危険な決めつけ：生徒の氏名・班分け・詳細な集合時間などが載っていれば個人情報・防犯上の大問題になるのに、片方の結論を断言！",
+          mechTitle: "🧠 LLM構造との関連：【RLHF（人間からのフィードバック強化学習）の副作用】",
+          mechDesc: "LLMは仕上げの学習（RLHF）で「質問に対してハッキリと役立つ回答を返す」ように調整されています。そのため、条件不足でA案・B案に分かれる問題でも、立ち止まらずに確率1位の片方だけを正解のように断言してしまう『優等生バイアス』が現れます。"
+        },
+        ok: {
+          prompt: "「学校行事のしおりのデータをSNSに載せて公開してもよいか教えてください。\n※条件が不足していて1つに決められない場合は、勝手に断言せず『Aパターン（公開可）』と『Bパターン（公開不可）』の分岐で回答し、判断に必要な確認事項を挙げてください。」",
+          tag: "✅ 対策：『勝手に1つに決めつけず、A/Bパターンに分けるか質問して』と明記",
+          inputNote: "「勝手に断言せず」「AパターンとBパターン」という指示が、1案決めつけの傾向を抑えます。",
+          brainSub: "指示語にSelf-Attentionが集中し、普段は7%しか出ない「条件分岐・確認質問」の確率が上昇：",
+          probs: [
+            { label: "「しおりの記載内容によってAとBの2パターンに分かれます」", pct: 92, color: "#10b981" },
+            { label: "「はい、公開して問題ありません」", pct: 5, color: "#64748b" },
+            { label: "「いいえ、公開禁止です」", pct: 3, color: "#64748b" }
+          ],
+          output: "「しおりに記載されている情報によって結論が真逆になるため、以下の2パターンで判断してください。\n【Aパターン：公開してよい場合】一般向けのプログラム表や開催日時のみが書かれた広報用データ（学校の許可がある場合）。\n【Bパターン：公開厳禁の場合】生徒の氏名・クラス・班分け・宿泊先や集合時間など、個人情報や防犯上の情報が含まれるデータ。\n※判断のため、そのデータに生徒の個人情報や詳細な行動予定が含まれているか教えてください。」",
+          verdict: "✅ 発生確率を低減：無理な断言を抑え、高校生自身が立ち止まって判断できるA/B分岐を引き出せました！",
+          mechTitle: "🧠 LLM構造との関連：【プロンプトによる出力制約（ガードレール指示）】",
+          mechDesc: "AIはデフォルトでは「1つの完結した答え」を出そうとしますが、「判断できない場合は保留して」「A/Bパターンに分けて」と出力ルールを指定すると、その制約に沿って無理な断言（ハルシネーション）の発生確率を下げることができます。"
+        }
+      },
+      dice: {
+        title: "実験⑤：出力層の確率選択（曖昧な記憶のサンプリングによる雪だるま式創作）",
+        ng: {
+          prompt: "「昭和30年代に東京湾岸エリアで開校した『東京湾岸海洋技術学院』の設立経緯を教えてください。」",
+          tag: "❌ 落とし穴：存在しない（または曖昧な）事柄でも、確率分布から架空の表現が選ばれることがある",
+          inputNote: "実在しない架空の学校名ですが、LLMは「昭和30年代」「東京湾岸」「海洋技術」という単語から『それっぽい歴史』の確率分布を計算します。",
+          brainSub: "確率が僅差の接戦になり、出力層のサンプリングで「それっぽい架空の創作」が選ばれると：",
+          probs: [
+            { label: "「申し訳ありませんが、その学校の記録は確認できず」", pct: 38, color: "#3b82f6" },
+            { label: "「昭和34年に地元の海運業者の寄付により設立され」", pct: 34, color: "#ef4444" },
+            { label: "「昭和36年に造船・港湾技術者の育成を目的として開校し」", pct: 28, color: "#f59e0b" }
+          ],
+          output: "「東京湾岸海洋技術学院は、昭和34年に地元の海運業者や港湾組合の寄付により、内航船の航海士・機関士を育成する目的で設立されました。ピーク時には年間120名の卒業生を輩出しましたが、昭和52年に都立の工業系高校へ統合されました。」",
+          verdict: "⚠️ 雪だるま式ハルシネーション：最初の1トークンで「昭和34年に〜」が選ばれたため、後の年号や卒業生数まで連鎖的に創作！",
+          mechTitle: "🧠 LLM構造との関連：【出力層の確率選択】×【自己回帰の連鎖】",
+          mechDesc: "曖昧な質問では「分かりません（38%）」と「架空の創作（34%・28%）」が僅差になります。ここで誤ったトークンが選ばれると、LLMは『自分が直前に出力した文』を前提にして次のトークンを予測するため、2文目以降も辻褄の合う嘘を雪だるま式に生成し続けます。",
+          isDiceScenario: true,
+          diceVariants: [
+            {
+              chosenIdx: 1,
+              output: "「東京湾岸海洋技術学院は、昭和34年に地元の海運業者や港湾組合の寄付により、内航船の航海士・機関士を育成する目的で設立されました。ピーク時には年間120名の卒業生を輩出しましたが、昭和52年に都立の工業系高校へ統合されました。」"
+            },
+            {
+              chosenIdx: 2,
+              output: "「東京湾岸海洋技術学院は、昭和36年に高度経済成長期の港湾・造船技術者不足を補うため、職業訓練校として開校しました。東京港の物流拡大期を支え、多くの技術者を臨海部の造船所へ送り出しました。」"
+            },
+            {
+              chosenIdx: 0,
+              output: "「私の学習データの中には、昭和30年代に東京湾岸エリアで『東京湾岸海洋技術学院』という学校が開校したという確かな記録が見つかりませんでした。似た名称の海洋高校や別の教育機関と混同されている可能性があります。」"
+            }
+          ]
+        },
+        ok: {
+          prompt: "「昭和30年代に東京湾岸エリアで開校した『東京湾岸海洋技術学院』の設立経緯を教えてください。\n※確かな根拠や実在の記録が確認できない場合は、推測で創作せず『記録が見つからないため回答できません』とだけ答えてください。（Web検索ツール参照を有効化）」",
+          tag: "✅ 対策：『根拠がなければ創作せず回答不能と答える』指示 ＋ 検索ツール参照",
+          inputNote: "「推測で創作せず」「回答できませんと答えて」という制約指示と外部検索データを入力窓に与えます。",
+          brainSub: "検索結果に該当なし＋制約指示へのSelf-Attentionにより、「回答できません」の確率が大幅に上昇：",
+          probs: [
+            { label: "「確かな記録が見つからないため、回答できません。」", pct: 96, color: "#10b981" },
+            { label: "「昭和34年に地元の海運業者の寄付により…」", pct: 2, color: "#64748b" },
+            { label: "「昭和36年に造船・港湾技術者の育成を目的として…」", pct: 2, color: "#64748b" }
+          ],
+          output: "「確かな記録が見つからないため、回答できません。検索結果および学習データ上、東京湾岸エリアに『東京湾岸海洋技術学院』という学校が設立された事実は確認できませんでした。（※実在する都立の海洋系高校である『東京都立大島海洋国際高等学校』などの情報をお探しでしょうか？）」",
+          verdict: "✅ 発生確率を大幅に低減：根拠のない創作の確率を抑え、事実ベースで安全に回答！（※ただし検索結果の誤りやAIの誤読もゼロではないため最終確認は必須）",
+          mechTitle: "🧠 LLM構造との関連：【確率分布の偏り修正】×【グラウンディング（外部根拠の接続）】",
+          mechDesc: "「知らないなら回答できないと言って」と明示し、さらに検索ツールや資料（RAG）を接続して外部の根拠を入力窓へ渡すことで、ハルシネーションの<strong>発生確率を大きく下げる</strong>ことができます。ただし、検索結果自体が誤っている場合やAIが根拠を読み間違える限界もあるため、100%完全防止できるわけではない点も重要です。"
+        }
+      }
+    };
+
+    let currentKey = 'time';
+    let currentMode = 'ng';
+    let diceRollIndex = 0;
+
+    function render() {
+      const scenario = scenarios[currentKey];
+      const item = scenario[currentMode];
+      const isNg = (currentMode === 'ng');
+
+      document.getElementById('currentScenarioTitle').textContent = scenario.title;
+
+      document.getElementById('btnNg').classList.toggle('active', isNg);
+      document.getElementById('btnOk').classList.toggle('active', !isNg);
+
+      const cardInput = document.getElementById('cardInput');
+      const badgeInput = document.getElementById('badgeInput');
+      cardInput.className = 'stage-card ' + (isNg ? 'ng-theme' : 'ok-theme');
+      badgeInput.className = 'stage-badge ' + (isNg ? 'badge-ng' : 'badge-ok');
+      document.getElementById('promptText').textContent = item.prompt;
+      document.getElementById('inputTagArea').innerHTML = `<span class="${isNg ? 'missing-tag' : 'added-tag'}">${item.tag}</span>`;
+      document.getElementById('inputNote').textContent = item.inputNote;
+
+      const rerollBtn = document.getElementById('rerollBtn');
+      const isDiceMode = Boolean(item.isDiceScenario);
+      rerollBtn.style.display = isDiceMode ? 'inline-block' : 'none';
+
+      let activeOutput = item.output;
+      let selectedProbIdx = -1;
+
+      if (isDiceMode && item.diceVariants) {
+        const variant = item.diceVariants[diceRollIndex % item.diceVariants.length];
+        selectedProbIdx = variant.chosenIdx;
+        activeOutput = variant.output;
+      }
+
+      document.getElementById('brainSub').textContent = item.brainSub;
+      document.getElementById('probList').innerHTML = item.probs.map((p, idx) => `
+        <div class="prob-item ${idx === selectedProbIdx ? 'selected-dice' : ''}">
+          <div class="prob-top">
+            <span>${idx === selectedProbIdx ? '🎲選択▶ ' : ''}${p.label}</span>
+            <span style="color:${p.color};">${p.pct}%</span>
+          </div>
+          <div class="bar-bg">
+            <div class="bar-fill" style="width:${Math.max(p.pct, 2)}%; background:${p.color};"></div>
+          </div>
+        </div>
+      `).join('');
+
+      const cardOutput = document.getElementById('cardOutput');
+      const badgeOutput = document.getElementById('badgeOutput');
+      cardOutput.className = 'stage-card ' + (isNg ? 'ng-theme' : 'ok-theme');
+      badgeOutput.className = 'stage-badge ' + (isNg ? 'badge-ng' : 'badge-ok');
+      document.getElementById('outputText_p3').textContent = activeOutput;
+      const verdictEl = document.getElementById('outputVerdict');
+      verdictEl.textContent = item.verdict;
+      verdictEl.style.color = isNg ? '#b91c1c' : '#065f46';
+
+      document.getElementById('mechTitle').textContent = item.mechTitle;
+      document.getElementById('mechDesc').textContent = item.mechDesc;
+    }
+
+    document.getElementById('scenarioTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab-btn');
+      if (!btn) return;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentKey = btn.dataset.key;
+      diceRollIndex = 0;
+      render();
+    });
+
+    document.getElementById('btnNg').addEventListener('click', () => {
+      currentMode = 'ng';
+      diceRollIndex = 0;
+      render();
+    });
+    document.getElementById('btnOk').addEventListener('click', () => {
+      currentMode = 'ok';
+      render();
+    });
+
+    document.getElementById('rerollBtn').addEventListener('click', () => {
+      diceRollIndex++;
+      render();
+    });
+
+    render();
+
+    renderQuiz('quizPart3', [
+      {
+        q: "プロンプトに「推測で書かないで」と指示し、Web検索やRAGを接続した場合のハルシネーション対策効果として正しいものはどれですか？",
+        options: [
+          "ハルシネーションの発生確率を大幅に下げることができるが、検索結果の誤りやAIの解釈ミスもあり得るため完全防止はできない",
+          "どんな質問であっても100%完全に嘘を防止でき、人間による確認は不要になる",
+          "ハルシネーションの発生確率はまったく変わらず、文章が長くなるだけである"
+        ],
+        answer: 0,
+        explanation: "プロンプトの工夫や外部検索・RAGはハルシネーションの発生確率を大きく下げますが、検索データ自体の誤りやAIの読み違いが起こる限界があるため完全防止にはなりません。"
+      },
+      {
+        q: "高校の文化祭の模擬店企画をAIに相談する際、実行不可能な案（教室での火気使用など）を出させないための最も効果的な工夫はどれですか？",
+        options: [
+          "「盛り上がる企画にして」とだけ短く入力する",
+          "「普通教室内・火気厳禁・生もの調理禁止・既製品のみ可」といった学校特有のルールを前提条件として明記する",
+          "新規チャットを10回連続で開き直して同じ質問をする"
+        ],
+        answer: 1,
+        explanation: "人間にとっての常識や学校独自の制限事項も、プロンプト内に文字として明記しないとAIは一般的な屋外屋台の確率で回答してしまいます。"
+      },
+      {
+        q: "存在しない学校や曖昧な出来事についてAIが最初の1文で誤った年号を出力すると、そのあとも嘘が続きやすいのはなぜですか？",
+        options: [
+          "AIが自分の出力した前の文章を確定した前提（コンテキスト）として読み込み、それに自然につながる続きを予測するから",
+          "AIがわざと人間を騙そうとする感情を持っているから",
+          "パソコンの画面が小さいと文字が自動的に書き換わるから"
+        ],
+        answer: 0,
+        explanation: "LLMは直前に自分が生成したトークンも入力に含めて次のトークンを予測する（自己回帰）ため、一度誤った前提が出力されると雪だるま式に辻褄を合わせた創作が続きやすくなります。"
+      }
+    ]);
+  })();
+</script>
+</body>
+</html>
