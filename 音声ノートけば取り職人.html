@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>音声ノートけば取り職人</title>
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --success: #059669;
+      --success-hover: #047857;
+      --purple: #7c3aed;
+      --purple-hover: #6d28d9;
+      --amber: #d97706;
+      --amber-hover: #b45309;
+      --teal: #0d9488;
+      --teal-hover: #0f766e;
+      --slate: #475569;
+      --slate-hover: #334155;
+      --border: #d1d5db;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      background: var(--card);
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 4px 0; }
+    .subtitle { font-size: 0.88rem; color: var(--muted); margin-bottom: 14px; }
+
+    .settings-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-size: 0.88rem;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label {
+      font-weight: 600;
+      color: #374151;
+      font-size: 0.82rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .field input[type="text"],
+    .field input[type="password"],
+    .field select {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.88rem;
+      background: #fff;
+    }
+    .temp-row { display: flex; align-items: center; gap: 8px; }
+    .temp-row input[type="range"] { flex: 1; accent-color: var(--primary); cursor: pointer; }
+    .temp-val { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; color: #1e3a8a; }
+    .temp-hint { font-size: 0.74rem; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+    .link-btn { background: none; border: none; color: var(--primary); font-size: 0.74rem; font-weight: 600; padding: 0; cursor: pointer; text-decoration: underline; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    button {
+      padding: 9px 15px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      color: #fff;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #startBtn { background: var(--primary); }
+    #startBtn:hover:not(:disabled) { background: var(--primary-hover); }
+    #segmentBtn { background: var(--purple); }
+    #segmentBtn:hover:not(:disabled) { background: var(--purple-hover); }
+    #stopBtn { background: var(--danger); }
+    #stopBtn:hover:not(:disabled) { background: var(--danger-hover); }
+    #importAudioBtn { background: var(--slate); }
+    #importAudioBtn:hover:not(:disabled) { background: var(--slate-hover); }
+    #saveOutBtn { background: var(--success); }
+    #saveOutBtn:hover:not(:disabled) { background: var(--success-hover); }
+    #saveAllAudioBtn { background: var(--teal); }
+    #saveAllAudioBtn:hover:not(:disabled) { background: var(--teal-hover); }
+    #clearBtn { background: #9ca3af; }
+    #clearBtn:hover:not(:disabled) { background: #6b7280; }
+    .btn-sm { padding: 4px 10px; font-size: 0.78rem; border-radius: 6px; }
+    .btn-retry { background: var(--amber); }
+    .btn-retry:hover:not(:disabled) { background: var(--amber-hover); }
+    .btn-dl { background: #4b5563; }
+    .btn-dl:hover:not(:disabled) { background: #374151; }
+    .btn-rebuild { background: var(--primary); padding: 3px 9px; font-size: 0.75rem; border-radius: 6px; }
+
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+    }
+    .rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #9ca3af; margin-right: 6px; }
+    .rec-dot.active { background: var(--danger); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .timer { font-weight: 700; font-variant-numeric: tabular-nums; color: #1e3a8a; }
+
+    .layout { display: grid; grid-template-columns: 360px 1fr; gap: 14px; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+    .pane h2 { font-size: 0.95rem; margin: 0 0 8px 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pane-meta { display: flex; align-items: center; gap: 8px; }
+    .queue-list {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f9fafb;
+      min-height: 360px;
+      max-height: 460px;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .queue-item { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.84rem; }
+    .queue-item.queued { border-left: 4px solid #6b7280; }
+    .queue-item.done { border-left: 4px solid var(--success); }
+    .queue-item.done.suspect { border-left: 4px solid var(--amber); background: #fffbeb; }
+    .queue-item.skipped { border-left: 4px solid #94a3b8; background: #f8fafc; }
+    .queue-item.working { border-left: 4px solid var(--purple); }
+    .queue-item.error { border-left: 4px solid var(--danger); background: #fef2f2; }
+    .queue-meta { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; margin-bottom: 4px; }
+    .queue-sub { font-size: 0.75rem; color: var(--muted); word-break: break-all; }
+    .queue-diag { font-size: 0.74rem; color: #374151; background: #f3f4f6; border-radius: 4px; padding: 3px 6px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .queue-warn { font-size: 0.75rem; color: #b45309; margin-top: 3px; font-weight: 600; }
+    .queue-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .badge { font-size: 0.72rem; padding: 2px 6px; border-radius: 999px; color: #fff; background: #6b7280; white-space: nowrap; }
+    .badge.working { background: var(--purple); }
+    .badge.done { background: var(--success); }
+    .badge.suspect { background: var(--amber); }
+    .badge.skipped { background: #64748b; }
+    .badge.error { background: var(--danger); }
+
+    textarea#outText {
+      width: 100%;
+      height: 420px;
+      padding: 12px;
+      font-size: 0.95rem;
+      line-height: 1.7;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      resize: vertical;
+      font-family: inherit;
+    }
+    .count { font-size: 0.78rem; font-weight: normal; color: var(--muted); }
+    .edit-badge { font-size: 0.72rem; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; padding: 1px 6px; border-radius: 999px; display: none; }
+    .edit-badge.visible { display: inline-block; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 10px; }
+    .empty-msg { color: var(--muted); font-size: 0.84rem; text-align: center; padding: 24px 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>音声ノートけば取り職人</h1>
+    <div class="subtitle">gemini-3.5-flash-lite 既定運用。4/8/16分分割（重複3秒）・無音圧縮・503自動リトライ・MP3結合進捗表示に対応。</div>
+
+    <div class="settings-bar">
+      <div class="field">
+        <label for="apiKey">Gemini APIキー</label>
+        <input type="password" id="apiKey" placeholder="AIza... を貼り付け" />
+        <label style="font-weight:normal; font-size:0.76rem; display:flex; align-items:center; justify-content:flex-start; gap:4px;">
+          <input type="checkbox" id="rememberKey" /> このブラウザに保存する
+        </label>
+      </div>
+      <div class="field">
+        <label for="modelSelect">Geminiモデル</label>
+        <select id="modelSelect">
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite（高速・枠温存・推奨）</option>
+          <option value="gemini-3.8-flash">gemini-3.8-flash（高精度・上限注意）</option>
+          <option value="custom">自由入力...</option>
+        </select>
+        <input type="text" id="customModel" placeholder="モデルIDを入力" style="display:none; margin-top:4px;" />
+      </div>
+      <div class="field">
+        <label for="modeSelect">出力モード</label>
+        <select id="modeSelect">
+          <option value="keba">ケバ取り・事実重視（推奨 0.10）</option>
+          <option value="lecture">読み物整形（ケバ取り・漢字補正・推奨 0.20）</option>
+          <option value="summary">要点まとめ（見出し＋箇条書き・推奨 0.25）</option>
+          <option value="translate_en">自然な英語に翻訳（推奨 0.30）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="tempRange">
+          <span>Temperature（揺らぎ）</span>
+          <span id="tempVal" class="temp-val">0.10</span>
+        </label>
+        <div class="temp-row">
+          <input type="range" id="tempRange" min="0" max="1" step="0.05" value="0.10" />
+        </div>
+        <div class="temp-hint">
+          <span>低い＝忠実 / 高い＝柔軟</span>
+          <button type="button" id="applyModeTempBtn" class="link-btn">モード推奨値に戻す</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="maxTokensSelect">最大出力トークン</label>
+        <select id="maxTokensSelect">
+          <option value="4096" selected>4096（ケバ取り短縮・高速）</option>
+          <option value="8192">8192（標準）</option>
+          <option value="16384">16384（長尺向け）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="concurrencySelect">同時送信数</label>
+        <select id="concurrencySelect">
+          <option value="1">1本ずつ（安全）</option>
+          <option value="2" selected>2本同時（推奨・高速）</option>
+          <option value="3">3本同時</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="splitModeSelect">自動分割（重複3秒）</label>
+        <select id="splitModeSelect">
+          <option value="4m" selected>4分分割（重複3秒・既定）</option>
+          <option value="8m">8分分割（重複3秒）</option>
+          <option value="16m">16分分割（重複3秒）</option>
+          <option value="off">分割なし</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="subjectInput">科目・文脈ヒント（任意）</label>
+        <input type="text" id="subjectInput" placeholder="例：物理、歴史総合、職員会議" />
+      </div>
+      <div class="field">
+        <label for="filenameInput">保存ファイル名</label>
+        <input type="text" id="filenameInput" value="音声ノート" />
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn">▶ 録音開始</button>
+      <button id="segmentBtn" disabled>✨ 今すぐ次の節へ</button>
+      <button id="stopBtn" disabled>■ 停止（最後の節も認識）</button>
+      <button id="importAudioBtn">📁 音声ファイル取込</button>
+      <input type="file" id="audioFileInput" accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg" multiple style="display:none;" />
+      <button id="saveOutBtn">⬇ まとめて.txt保存</button>
+      <button id="saveAllAudioBtn" disabled>⬇ 全音声を1本で保存（MP3）</button>
+      <button id="clearBtn">クリア</button>
+    </div>
+
+    <div id="statusBar" class="status-bar">
+      <div><span id="recDot" class="rec-dot"></span><strong id="statusText">待機中</strong></div>
+      <div class="timer">現在の節：<span id="timerText">00:00</span><span id="targetSplitText"> / 04:00</span></div>
+      <div id="queueSummary" style="color:var(--muted); font-size:0.82rem;">送信キュー：待機 0 / 処理中 0</div>
+      <div style="color:var(--muted); font-size:0.82rem;">録音形式：<span id="mimeText">未開始</span></div>
+    </div>
+
+    <div class="layout">
+      <div class="pane">
+        <h2>処理キュー（各節の状態・診断） <span id="queueCount" class="count">0 節</span></h2>
+        <div id="queueList" class="queue-list">
+          <div class="empty-msg">「▶ 録音開始」で自動送信するか、「📁 音声ファイル取込」で音声を選んでください。</div>
+        </div>
+      </div>
+      <div class="pane">
+        <h2>
+          <span>Gemini 文字起こし・整形結果（節順に再構築）</span>
+          <span class="pane-meta">
+            <span id="editBadge" class="edit-badge">手修正あり</span>
+            <button type="button" id="rebuildBtn" class="btn-rebuild">↻ キューから再構築</button>
+            <span id="outCount" class="count">0 文字</span>
+          </span>
+        </h2>
+        <textarea id="outText" placeholder="ここに各節の文字起こし・整形結果が節順で反映されます。"></textarea>
+      </div>
+    </div>
+
+    <div class="hint">
+      ※重複時間は3秒です。503過負荷のみ最大3回自動再試行します。
+    </div>
+  </div>
+
+  <script>
+    const OVERLAP_SEC = 3;
+    const SILENCE_RMS_THRESHOLD = 0.008;
+    const SILENCE_PEAK_THRESHOLD = 0.03;
+    const TRIM_FRAME_RMS = 0.007;
+    const MAX_503_RETRIES = 3;
+    const SPLIT_RATE = 16000;
+
+    const startBtn = document.getElementById('startBtn');
+    const segmentBtn = document.getElementById('segmentBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const importAudioBtn = document.getElementById('importAudioBtn');
+    const audioFileInput = document.getElementById('audioFileInput');
+    const saveOutBtn = document.getElementById('saveOutBtn');
+    const saveAllAudioBtn = document.getElementById('saveAllAudioBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const rebuildBtn = document.getElementById('rebuildBtn');
+    const editBadge = document.getElementById('editBadge');
+    const recDot = document.getElementById('recDot');
+    const statusText = document.getElementById('statusText');
+    const timerText = document.getElementById('timerText');
+    const targetSplitText = document.getElementById('targetSplitText');
+    const queueSummary = document.getElementById('queueSummary');
+    const mimeText = document.getElementById('mimeText');
+    const queueList = document.getElementById('queueList');
+    const queueCount = document.getElementById('queueCount');
+    const outText = document.getElementById('outText');
+    const outCount = document.getElementById('outCount');
+    const apiKeyInput = document.getElementById('apiKey');
+    const rememberKey = document.getElementById('rememberKey');
+    const modelSelect = document.getElementById('modelSelect');
+    const customModel = document.getElementById('customModel');
+    const modeSelect = document.getElementById('modeSelect');
+    const tempRange = document.getElementById('tempRange');
+    const tempVal = document.getElementById('tempVal');
+    const applyModeTempBtn = document.getElementById('applyModeTempBtn');
+    const maxTokensSelect = document.getElementById('maxTokensSelect');
+    const concurrencySelect = document.getElementById('concurrencySelect');
+    const splitModeSelect = document.getElementById('splitModeSelect');
+    const subjectInput = document.getElementById('subjectInput');
+    const filenameInput = document.getElementById('filenameInput');
+
+    const KEY_STORAGE = 'gemini_voice_note_api_key';
+    const SPLIT_STORAGE = 'gemini_voice_note_split_mode_v2';
+    const savedKey = localStorage.getItem(KEY_STORAGE);
+    if (savedKey) { apiKeyInput.value = savedKey; rememberKey.checked = true; }
+    function syncKeyStorage() {
+      if (rememberKey.checked && apiKeyInput.value.trim()) localStorage.setItem(KEY_STORAGE, apiKeyInput.value.trim());
+      else localStorage.removeItem(KEY_STORAGE);
+    }
+    rememberKey.addEventListener('change', syncKeyStorage);
+    apiKeyInput.addEventListener('change', syncKeyStorage);
+
+    const savedSplit = localStorage.getItem(SPLIT_STORAGE);
+    if (savedSplit && ['4m', '8m', '16m', 'off'].includes(savedSplit)) {
+      splitModeSelect.value = savedSplit;
+    }
+
+    function getAutoSplitSec() {
+      if (splitModeSelect.value === '4m') return 4 * 60;
+      if (splitModeSelect.value === '8m') return 8 * 60;
+      if (splitModeSelect.value === '16m') return 16 * 60;
+      return 0;
+    }
+
+    function updateSplitLabel() {
+      const sec = getAutoSplitSec();
+      targetSplitText.textContent = sec > 0 ? ` / ${formatSec(sec)}` : ' / 分割なし';
+    }
+    splitModeSelect.addEventListener('change', () => {
+      localStorage.setItem(SPLIT_STORAGE, splitModeSelect.value);
+      updateSplitLabel();
+    });
+
+    const MODE_RECOMMENDED_TEMP = { keba: 0.10, lecture: 0.20, summary: 0.25, translate_en: 0.30 };
+    function setTemperature(val) {
+      const clamped = Math.max(0, Math.min(1, Number(val) || 0));
+      tempRange.value = clamped.toFixed(2);
+      tempVal.textContent = clamped.toFixed(2);
+    }
+    tempRange.addEventListener('input', () => setTemperature(tempRange.value));
+    applyModeTempBtn.addEventListener('click', () => setTemperature(MODE_RECOMMENDED_TEMP[modeSelect.value] ?? 0.10));
+    modelSelect.addEventListener('change', () => { customModel.style.display = modelSelect.value === 'custom' ? 'block' : 'none'; });
+    function getModelName() { return modelSelect.value === 'custom' ? (customModel.value.trim() || 'gemini-3.5-flash-lite') : modelSelect.value; }
+
+    let isManualEdited = false;
+    let lastGeneratedText = '';
+    function syncEditBadge() { editBadge.classList.toggle('visible', isManualEdited); }
+    function updateOutCount() { outCount.textContent = `${outText.value.length.toLocaleString()} 文字`; }
+    outText.addEventListener('input', () => {
+      updateOutCount();
+      if (outText.value !== lastGeneratedText) { isManualEdited = true; syncEditBadge(); }
+    });
+
+    function formatSec(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    let micStream = null;
+    let audioCtxMonitor = null;
+    let scriptNodeMonitor = null;
+    let mediaRecorder = null;
+    let isRecording = false;
+    let restartAfterStop = false;
+    let segmentIndex = 0;
+    let currentRecId = 0;
+    let segStartMs = 0;
+    let timerInterval = null;
+    let isExportingMp3 = false;
+
+    const RING_MAX_SAMPLES = SPLIT_RATE * OVERLAP_SEC;
+    let ringBuffer = new Float32Array(0);
+    let pendingPrependOverlap = null;
+
+    const segments = [];
+    const sendQueue = [];
+    let activeRequests = 0;
+
+    function appendRingSamples(samples) {
+      if (!samples || samples.length === 0) return;
+      if (samples.length >= RING_MAX_SAMPLES) {
+        ringBuffer = samples.slice(samples.length - RING_MAX_SAMPLES);
+        return;
+      }
+      const keep = Math.max(0, RING_MAX_SAMPLES - samples.length);
+      const next = new Float32Array(keep + samples.length);
+      if (keep > 0) next.set(ringBuffer.subarray(ringBuffer.length - keep), 0);
+      next.set(samples, keep);
+      ringBuffer = next;
+    }
+
+    function startAudioRingMonitor(stream) {
+      stopAudioRingMonitor();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      audioCtxMonitor = new AudioCtx({ sampleRate: SPLIT_RATE });
+      const src = audioCtxMonitor.createMediaStreamSource(stream);
+      scriptNodeMonitor = audioCtxMonitor.createScriptProcessor(4096, 1, 1);
+      scriptNodeMonitor.onaudioprocess = (e) => {
+        if (!isRecording) return;
+        appendRingSamples(new Float32Array(e.inputBuffer.getChannelData(0)));
+      };
+      src.connect(scriptNodeMonitor);
+      scriptNodeMonitor.connect(audioCtxMonitor.destination);
+    }
+
+    function stopAudioRingMonitor() {
+      if (scriptNodeMonitor) { scriptNodeMonitor.disconnect(); scriptNodeMonitor = null; }
+      if (audioCtxMonitor) { audioCtxMonitor.close().catch(() => {}); audioCtxMonitor = null; }
+    }
+
+    function encodeWavFromFloat32(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, samples.length * 2, true);
+      let off = 44;
+      for (let i = 0; i < samples.length; i++, off += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return new Blob([view], { type: 'audio/wav' });
+    }
+
+    function mixToMono(audioBuf) {
+      const numCh = audioBuf.numberOfChannels;
+      const len = audioBuf.length;
+      const mono = new Float32Array(len);
+      if (numCh === 1) mono.set(audioBuf.getChannelData(0));
+      else {
+        for (let ch = 0; ch < numCh; ch++) {
+          const d = audioBuf.getChannelData(ch);
+          for (let j = 0; j < len; j++) mono[j] += d[j] / numCh;
+        }
+      }
+      return mono;
+    }
+
+    function computeStatsFromSamples(samples) {
+      if (!samples || samples.length === 0) return { rms: 0, peak: 0 };
+      let sumSq = 0, peak = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const v = samples[i];
+        sumSq += v * v;
+        const a = Math.abs(v);
+        if (a > peak) peak = a;
+      }
+      return { rms: Math.sqrt(sumSq / samples.length), peak };
+    }
+
+    function compressSilenceSamples(samples, sampleRate) {
+      const frameLen = Math.floor(sampleRate * 0.1);
+      const keepSilenceLen = Math.floor(sampleRate * 0.05);
+      const chunks = [];
+      let total = 0;
+      let prevSilent = false;
+
+      for (let i = 0; i < samples.length; i += frameLen) {
+        const frame = samples.subarray(i, Math.min(samples.length, i + frameLen));
+        let sum = 0;
+        for (let j = 0; j < frame.length; j++) sum += frame[j] * frame[j];
+        const rms = Math.sqrt(sum / Math.max(1, frame.length));
+        const isSil = rms < TRIM_FRAME_RMS;
+
+        if (!isSil) {
+          chunks.push(frame);
+          total += frame.length;
+          prevSilent = false;
+        } else if (!prevSilent) {
+          const pad = frame.subarray(0, Math.min(frame.length, keepSilenceLen));
+          chunks.push(pad);
+          total += pad.length;
+          prevSilent = true;
+        }
+      }
+
+      const out = new Float32Array(total);
+      let off = 0;
+      for (const c of chunks) { out.set(c, off); off += c.length; }
+      return out;
+    }
+
+    async function preparePayloadBlob(seg) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: SPLIT_RATE });
+      try {
+        const buf = await ctx.decodeAudioData(await seg.blob.arrayBuffer());
+        const mono = mixToMono(buf);
+        const compressed = compressSilenceSamples(mono, ctx.sampleRate);
+        const stats = computeStatsFromSamples(compressed);
+        if (compressed.length < ctx.sampleRate * 0.3 || (stats.rms < SILENCE_RMS_THRESHOLD && stats.peak < SILENCE_PEAK_THRESHOLD)) {
+          return { skip: true, blob: null, mimeType: 'audio/wav', savedRatio: 1 };
+        }
+        const savedRatio = mono.length > 0 ? 1 - (compressed.length / mono.length) : 0;
+        return { skip: false, blob: encodeWavFromFloat32(compressed, ctx.sampleRate), mimeType: 'audio/wav', savedRatio };
+      } catch {
+        return { skip: false, blob: seg.blob, mimeType: (seg.mimeType || 'audio/webm').split(';')[0], savedRatio: 0 };
+      } finally {
+        await ctx.close().catch(() => {});
+      }
+    }
+
+    async function prependOverlapToBlob(blob, overlapSamples, sampleRate) {
+      if (!overlapSamples || overlapSamples.length === 0) return { blob, mimeType: blob.type || 'audio/webm', addedSec: 0 };
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate });
+      try {
+        const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+        const body = mixToMono(buf);
+        const combined = new Float32Array(overlapSamples.length + body.length);
+        combined.set(overlapSamples, 0);
+        combined.set(body, overlapSamples.length);
+        return { blob: encodeWavFromFloat32(combined, sampleRate), mimeType: 'audio/wav', addedSec: Math.round(overlapSamples.length / sampleRate) };
+      } catch {
+        return { blob, mimeType: blob.type || 'audio/webm', addedSec: 0 };
+      } finally {
+        await ctx.close().catch(() => {});
+      }
+    }
+
+    function updateQueueSummary() {
+      queueSummary.textContent = `送信キュー：待機 ${sendQueue.length} / 処理中 ${activeRequests}`;
+    }
+
+    function enqueueSegment(seg, toFront = false) {
+      for (let i = sendQueue.length - 1; i >= 0; i--) {
+        if (sendQueue[i].id === seg.id) sendQueue.splice(i, 1);
+      }
+      seg.status = 'queued';
+      seg.error = '';
+      if (toFront) sendQueue.unshift(seg);
+      else sendQueue.push(seg);
+      updateQueueSummary();
+      renderQueue();
+      pumpQueue();
+    }
+
+    function pumpQueue() {
+      const maxConc = Math.max(1, Math.min(3, Number(concurrencySelect.value) || 2));
+      while (activeRequests < maxConc && sendQueue.length > 0) {
+        const seg = sendQueue.shift();
+        activeRequests++;
+        updateQueueSummary();
+        runSegmentRequest(seg).finally(() => {
+          activeRequests--;
+          updateQueueSummary();
+          pumpQueue();
+        });
+      }
+    }
+
+    function pickMimeType() {
+      for (const t of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+      }
+      return '';
+    }
+
+    function startTimer() {
+      stopTimer();
+      segStartMs = Date.now();
+      timerText.textContent = '00:00';
+      updateSplitLabel();
+      timerInterval = setInterval(() => {
+        const sec = Math.floor((Date.now() - segStartMs) / 1000);
+        timerText.textContent = formatSec(sec);
+        const splitSec = getAutoSplitSec();
+        if (isRecording && splitSec > 0 && sec >= splitSec && mediaRecorder && mediaRecorder.state === 'recording') {
+          restartAfterStop = true;
+          mediaRecorder.stop();
+        }
+      }, 400);
+    }
+    function stopTimer() { if (timerInterval) { clearInterval(timerInterval); timerInterval = null; } }
+
+    function startNewRecorder() {
+      const mimeType = pickMimeType();
+      const rec = new MediaRecorder(micStream, mimeType ? { mimeType } : {});
+      const chunks = [];
+      const currentStart = Date.now();
+      const currentId = ++segmentIndex;
+      currentRecId = currentId;
+      const overlapForThisSeg = pendingPrependOverlap;
+      pendingPrependOverlap = null;
+
+      rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = async () => {
+        const actualMime = rec.mimeType || mimeType || 'audio/webm';
+        let blob = new Blob(chunks, { type: actualMime });
+        const rawDur = Math.max(1, Math.round((Date.now() - currentStart) / 1000));
+
+        if (restartAfterStop && ringBuffer.length > 0) pendingPrependOverlap = new Float32Array(ringBuffer);
+
+        let finalMime = actualMime, overlapSec = 0;
+        if (overlapForThisSeg && overlapForThisSeg.length > 0 && blob.size > 0) {
+          const prep = await prependOverlapToBlob(blob, overlapForThisSeg, SPLIT_RATE);
+          blob = prep.blob; finalMime = prep.mimeType; overlapSec = prep.addedSec;
+        }
+
+        if (blob.size > 0) {
+          const seg = {
+            id: currentId, label: `第${currentId}節`, sourceName: 'マイク録音',
+            blob, mimeType: finalMime, durationSec: rawDur + overlapSec, overlapSec,
+            status: 'queued', error: '', text: '', finishReason: '', outTokens: null, shortWarn: false, trimNote: ''
+          };
+          segments.push(seg);
+          saveAllAudioBtn.disabled = isExportingMp3;
+          enqueueSegment(seg, false);
+        }
+        if (restartAfterStop) { restartAfterStop = false; startNewRecorder(); }
+      };
+
+      rec.start();
+      mediaRecorder = rec;
+      isRecording = true;
+      mimeText.textContent = rec.mimeType || mimeType || 'ブラウザ既定';
+      recDot.className = 'rec-dot active';
+      const splitSec = getAutoSplitSec();
+      statusText.textContent = splitSec > 0 ? `録音中（第${currentId}節・${splitSec / 60}分自動送信）` : `録音中（第${currentId}節・手動区切り）`;
+      startBtn.disabled = true; segmentBtn.disabled = false; stopBtn.disabled = false;
+      startTimer();
+    }
+
+    startBtn.addEventListener('click', async () => {
+      try {
+        if (!micStream || !micStream.active) micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        ringBuffer = new Float32Array(0);
+        pendingPrependOverlap = null;
+        startAudioRingMonitor(micStream);
+        startNewRecorder();
+      } catch (err) { alert(`マイクの起動に失敗しました: ${err.message}`); }
+    });
+    segmentBtn.addEventListener('click', () => { if (mediaRecorder && mediaRecorder.state === 'recording') { restartAfterStop = true; mediaRecorder.stop(); } });
+    stopBtn.addEventListener('click', () => {
+      if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
+      restartAfterStop = false; isRecording = false; mediaRecorder.stop();
+      stopAudioRingMonitor(); stopTimer();
+      recDot.className = 'rec-dot'; statusText.textContent = '待機中';
+      startBtn.disabled = false; segmentBtn.disabled = true; stopBtn.disabled = true;
+    });
+
+    async function splitFileIntoChunks(file, chunkSec) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: SPLIT_RATE });
+      try {
+        const audioBuf = await ctx.decodeAudioData(await file.arrayBuffer());
+        const mono = mixToMono(audioBuf);
+        const rate = ctx.sampleRate;
+        const total = mono.length;
+        const chunkSamples = chunkSec * rate;
+        const stepSamples = Math.max(rate, (chunkSec - OVERLAP_SEC) * rate);
+        if (total <= chunkSamples) {
+          return [{ blob: file, mimeType: file.type || 'audio/mp3', durationSec: Math.max(1, Math.round(total / rate)), overlapSec: 0, partIndex: 1, totalParts: 1, rangeText: '' }];
+        }
+        const starts = [];
+        for (let s = 0; s < total; s += stepSamples) { starts.push(s); if (s + chunkSamples >= total) break; }
+        return starts.map((start, i) => {
+          const end = Math.min(total, start + chunkSamples);
+          return {
+            blob: encodeWavFromFloat32(mono.subarray(start, end), rate),
+            mimeType: 'audio/wav',
+            durationSec: Math.max(1, Math.round((end - start) / rate)),
+            overlapSec: i === 0 ? 0 : OVERLAP_SEC,
+            partIndex: i + 1, totalParts: starts.length,
+            rangeText: `${formatSec(Math.round(start / rate))}-${formatSec(Math.round(end / rate))}`
+          };
+        });
+      } finally { await ctx.close().catch(() => {}); }
+    }
+
+    importAudioBtn.addEventListener('click', () => audioFileInput.click());
+    audioFileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      audioFileInput.value = '';
+      if (!files.length) return;
+      const chunkSec = getAutoSplitSec();
+      for (const file of files) {
+        const parts = chunkSec > 0 ? await splitFileIntoChunks(file, chunkSec) : [{ blob: file, mimeType: file.type || 'audio/mp3', durationSec: 0, overlapSec: 0, partIndex: 1, totalParts: 1, rangeText: '' }];
+        for (const p of parts) {
+          const id = ++segmentIndex;
+          const suffix = p.totalParts > 1 ? ` [${p.partIndex}/${p.totalParts}・${p.rangeText}]` : '';
+          const seg = { id, label: `取込${id}`, sourceName: `${file.name}${suffix}`, blob: p.blob, mimeType: p.mimeType, durationSec: p.durationSec, overlapSec: p.overlapSec, status: 'queued', error: '', text: '', finishReason: '', outTokens: null, shortWarn: false, trimNote: '' };
+          segments.push(seg);
+          saveAllAudioBtn.disabled = isExportingMp3;
+          enqueueSegment(seg, false);
+        }
+      }
+    });
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onloadend = () => resolve(r.result.split(',')[1]);
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+    }
+
+    function buildPrompt(seg) {
+      const subj = subjectInput.value.trim() ? `（${subjectInput.value.trim()}）` : '';
+      const ov = seg.overlapSec > 0 ? `先頭${seg.overlapSec}秒の重複は除外。` : '';
+      return `音声${subj}をケバ取りして本文のみ出力。相槌・フィラー・重複を削除。創作禁止。${ov}無音は空文字。`;
+    }
+
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    async function runSegmentRequest(seg) {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) { seg.status = 'error'; seg.error = 'APIキーが未入力です'; renderQueue(); return; }
+
+      seg.status = 'working';
+      seg.error = '';
+      renderQueue();
+
+      try {
+        const prep = await preparePayloadBlob(seg);
+        if (prep.skip) {
+          seg.status = 'skipped';
+          seg.error = '無音カット（送信スキップ）';
+          renderQueue();
+          return;
+        }
+        seg.trimNote = prep.savedRatio > 0.05 ? `無音-${Math.round(prep.savedRatio * 100)}%` : '';
+
+        const base64Audio = await blobToBase64(prep.blob);
+        const model = getModelName();
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        let data = null;
+        for (let attempt = 0; attempt <= MAX_503_RETRIES; attempt++) {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: buildPrompt(seg) }, { inline_data: { mime_type: prep.mimeType, data: base64Audio } }] }],
+              generationConfig: {
+                temperature: Number(tempRange.value),
+                maxOutputTokens: Number(maxTokensSelect.value) || 4096
+              }
+            })
+          });
+          data = await res.json().catch(() => ({}));
+          if (res.ok) break;
+
+          if (res.status === 503 && attempt < MAX_503_RETRIES) {
+            const backoff = Math.pow(2, attempt + 1) * 1000 + Math.floor(Math.random() * 600);
+            seg.error = `503過負荷のため ${Math.round(backoff / 100) / 10}秒後に自動再試行 (${attempt + 1}/${MAX_503_RETRIES})`;
+            renderQueue();
+            await sleep(backoff);
+            continue;
+          }
+          throw new Error(`[HTTP ${res.status}] ${data?.error?.message || '通信エラー'}`);
+        }
+
+        const cand = data?.candidates?.[0] || {};
+        const finishReason = cand.finishReason || '不明';
+        const text = (cand?.content?.parts || []).map(p => p.text || '').join('').trim();
+        const outTokens = data?.usageMetadata?.candidatesTokenCount ?? null;
+
+        if (!text) {
+          seg.status = 'skipped';
+          seg.finishReason = finishReason;
+          seg.outTokens = outTokens;
+          seg.error = '空応答のためスキップ';
+          renderQueue();
+          return;
+        }
+
+        seg.status = 'done';
+        seg.text = text;
+        seg.finishReason = finishReason;
+        seg.outTokens = outTokens;
+        seg.error = '';
+        seg.shortWarn = finishReason !== 'STOP' && finishReason !== '不明';
+        renderQueue();
+        rebuildOutputText(false);
+      } catch (err) {
+        seg.status = 'error';
+        seg.error = err.message;
+        renderQueue();
+      }
+    }
+
+    function buildOrderedOutputText() {
+      return segments
+        .filter(s => s.status === 'done' && s.text.trim())
+        .sort((a, b) => a.id - b.id)
+        .map(seg => `【${seg.label}（${formatSec(seg.durationSec)}）】\n${seg.text.trim()}`)
+        .join('\n\n');
+    }
+
+    function rebuildOutputText(force = false) {
+      if (isManualEdited && !force) return;
+      const next = buildOrderedOutputText();
+      outText.value = next;
+      lastGeneratedText = next;
+      isManualEdited = false;
+      syncEditBadge();
+      updateOutCount();
+    }
+    rebuildBtn.addEventListener('click', () => rebuildOutputText(true));
+
+    function downloadBlob(seg) {
+      const ext = seg.mimeType.includes('wav') ? 'wav' : seg.mimeType.includes('mp3') ? 'mp3' : 'webm';
+      const url = URL.createObjectURL(seg.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(filenameInput.value || '音声ノート').trim()}_${seg.label}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function renderQueue() {
+      queueCount.textContent = `${segments.length} 節`;
+      if (!segments.length) {
+        queueList.innerHTML = '<div class="empty-msg">「▶ 録音開始」で自動送信するか、「📁 音声ファイル取込」で音声を選んでください。</div>';
+        return;
+      }
+      queueList.innerHTML = '';
+      segments.slice().reverse().forEach(seg => {
+        const div = document.createElement('div');
+        const suspectClass = seg.status === 'done' && seg.shortWarn ? ' suspect' : '';
+        div.className = `queue-item ${seg.status}${suspectClass}`;
+        const badgeMap = { done: seg.shortWarn ? '要確認' : '完了', working: 'AI認識中…', queued: '待機中', skipped: '無音スキップ', error: 'エラー' };
+        const trimTag = seg.trimNote ? `・${seg.trimNote}` : '';
+        div.innerHTML = `
+          <div class="queue-meta">
+            <span>${seg.label}（${formatSec(seg.durationSec)}${seg.overlapSec ? `・前${seg.overlapSec}秒重複` : ''}${trimTag}）</span>
+            <span class="badge ${seg.status === 'done' && seg.shortWarn ? 'suspect' : seg.status}">${badgeMap[seg.status] || seg.status}</span>
+          </div>
+          <div class="queue-sub">${seg.sourceName}</div>
+          ${seg.finishReason ? `<div class="queue-diag">finishReason: ${seg.finishReason} / 出力: ${seg.text.length}文字${seg.outTokens != null ? ` (${seg.outTokens} tok)` : ''}</div>` : ''}
+          ${seg.error ? `<div class="queue-warn">${seg.error}</div>` : ''}
+          <div class="queue-actions"></div>
+        `;
+        const actions = div.querySelector('.queue-actions');
+        if (seg.status === 'error' || seg.shortWarn || seg.status === 'skipped') {
+          const retryBtn = document.createElement('button');
+          retryBtn.className = 'btn-sm btn-retry';
+          retryBtn.textContent = '↻ 再送信';
+          retryBtn.onclick = () => enqueueSegment(seg, true);
+          actions.appendChild(retryBtn);
+        }
+        const dlBtn = document.createElement('button');
+        dlBtn.className = 'btn-sm btn-dl';
+        dlBtn.textContent = '音声保存';
+        dlBtn.onclick = () => downloadBlob(seg);
+        actions.appendChild(dlBtn);
+        queueList.appendChild(div);
+      });
+    }
+
+    saveOutBtn.addEventListener('click', () => {
+      if (!outText.value.trim()) return alert('保存するテキストがありません。');
+      const url = URL.createObjectURL(new Blob([outText.value], { type: 'text/plain;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(filenameInput.value || '音声ノート').trim()}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    saveAllAudioBtn.addEventListener('click', async () => {
+      if (!segments.length || isExportingMp3) return;
+      isExportingMp3 = true;
+      const originalBtnText = saveAllAudioBtn.textContent;
+      const prevStatusText = statusText.textContent;
+      saveAllAudioBtn.disabled = true;
+      saveAllAudioBtn.textContent = '⏳ MP3変換中…';
+      statusText.textContent = 'MP3変換中（全音声結合）…';
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx({ sampleRate: SPLIT_RATE });
+      const pcmChunks = [];
+      try {
+        const sorted = segments.slice().sort((a, b) => a.id - b.id);
+        for (let i = 0; i < sorted.length; i++) {
+          const seg = sorted[i];
+          saveAllAudioBtn.textContent = `⏳ 読込中 (${i + 1}/${sorted.length})…`;
+          statusText.textContent = `MP3変換中：音声読込 (${i + 1}/${sorted.length})…`;
+          try {
+            const buf = await ctx.decodeAudioData(await seg.blob.arrayBuffer());
+            const mono = mixToMono(buf);
+            const trim = seg.overlapSec > 0 ? Math.min(mono.length, seg.overlapSec * ctx.sampleRate) : 0;
+            pcmChunks.push(mono.subarray(trim));
+          } catch {}
+        }
+        if (!pcmChunks.length) {
+          alert('結合できる音声データがありませんでした。');
+          return;
+        }
+        saveAllAudioBtn.textContent = '⏳ MP3変換中…';
+        statusText.textContent = 'MP3変換中（エンコード）…';
+        await new Promise(r => setTimeout(r, 30));
+
+        const enc = new lamejs.Mp3Encoder(1, ctx.sampleRate, 64);
+        const mp3 = [];
+        for (const ch of pcmChunks) {
+          const i16 = new Int16Array(ch.length);
+          for (let i = 0; i < ch.length; i++) { const s = Math.max(-1, Math.min(1, ch[i])); i16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; }
+          for (let i = 0; i < i16.length; i += 1152) { const out = enc.encodeBuffer(i16.subarray(i, i + 1152)); if (out.length) mp3.push(out); }
+        }
+        const end = enc.flush();
+        if (end.length) mp3.push(end);
+        const url = URL.createObjectURL(new Blob(mp3, { type: 'audio/mp3' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(filenameInput.value || '音声ノート').trim()}_全音声.mp3`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } finally {
+        await ctx.close().catch(() => {});
+        isExportingMp3 = false;
+        saveAllAudioBtn.textContent = originalBtnText;
+        saveAllAudioBtn.disabled = segments.length === 0;
+        statusText.textContent = isRecording ? prevStatusText : '待機中';
+      }
+    });
+
+    clearBtn.addEventListener('click', () => {
+      if (isRecording) return alert('録音中はクリアできません。');
+      segments.length = 0; sendQueue.length = 0; segmentIndex = 0;
+      isManualEdited = false; lastGeneratedText = '';
+      syncEditBadge(); updateQueueSummary(); saveAllAudioBtn.disabled = true;
+      outText.value = ''; updateOutCount(); renderQueue();
+    });
+
+    updateSplitLabel();
+  </script>
+</body>
+</html>
