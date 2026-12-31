@@ -1,0 +1,2268 @@
+<!DOCTYPE html>
+<html lang="ja"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>しゅう爺のnote紹介（PC版）｜「AIに聞くだけ」から「触って試す」へ</title>
+<style>
+  :root {
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --surface-soft: #f8fafc;
+    --navy: #0f172a;
+    --primary: #0f766e;
+    --primary-dark: #115e59;
+    --primary-light: #e6f6f4;
+    --blue: #2563eb;
+    --blue-light: #eff6ff;
+    --accent: #f59e0b;
+    --accent-light: #fef3c7;
+    --danger: #dc2626;
+    --danger-light: #fee2e2;
+    --text: #1e293b;
+    --text-muted: #475569;
+    --border: #e2e8f0;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "BIZ UDPGothic", "Meiryo", sans-serif;
+    font-size: 15.5px;
+    line-height: 1.75;
+    min-height: 100vh;
+  }
+
+  /* アプリ全体コンテナ（PC大画面向け） */
+  .app-wrapper {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 16px 20px 36px;
+  }
+
+  /* ヘッダー */
+  .app-header {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+
+  .header-left {
+    flex: 1;
+    min-width: 260px;
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--primary-light);
+    color: var(--primary-dark);
+  }
+
+  .badge.pc {
+    background: var(--blue-light);
+    color: var(--blue);
+  }
+
+  .app-title {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--navy);
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+  }
+
+  .app-subtitle {
+    font-size: 13.5px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .btn:hover {
+    background: var(--surface-soft);
+    border-color: #cbd5e1;
+  }
+
+  .btn:active {
+    transform: scale(0.98);
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover {
+    background: var(--primary-dark);
+    border-color: var(--primary-dark);
+  }
+
+  .btn-blue {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #ffffff;
+  }
+
+  .btn-blue:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+  }
+
+  .btn-sm {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  /* ステップタブナビゲーション */
+  .step-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .step-tab {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+  }
+
+  .step-tab:hover {
+    border-color: #94a3b8;
+  }
+
+  .step-num {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--text-muted);
+    font-weight: 800;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .step-label {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.3;
+  }
+
+  .step-label small {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .step-tab.active {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    box-shadow: 0 4px 14px rgba(15, 118, 110, 0.14);
+  }
+
+  .step-tab.active .step-num {
+    background: var(--primary);
+    color: #ffffff;
+  }
+
+  .step-tab.active .step-label {
+    color: var(--primary-dark);
+  }
+
+  /* メインコンテンツ：PC 2カラム */
+  .step-panel {
+    display: none;
+    animation: fadeIn 0.25s ease;
+  }
+
+  .step-panel.active {
+    display: block;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1.12fr;
+    gap: 18px;
+    align-items: start;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px 24px;
+    box-shadow: var(--shadow);
+  }
+
+  .section-title {
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--navy);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .section-title .bar {
+    width: 6px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--primary);
+    flex-shrink: 0;
+  }
+
+  .card p {
+    margin-bottom: 12px;
+    color: var(--text);
+  }
+
+  .card p:last-child {
+    margin-bottom: 0;
+  }
+
+  .callout {
+    background: var(--primary-light);
+    border-left: 4px solid var(--primary);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin: 14px 0;
+    font-size: 14.5px;
+    line-height: 1.7;
+  }
+
+  .callout.blue {
+    background: var(--blue-light);
+    border-left-color: var(--blue);
+  }
+
+  .callout.amber {
+    background: var(--accent-light);
+    border-left-color: var(--accent);
+  }
+
+  .point-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 14px 0;
+  }
+
+  .point-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14.5px;
+  }
+
+  .point-icon {
+    font-size: 16px;
+    line-height: 1.4;
+    flex-shrink: 0;
+  }
+
+  /* SVGラッパー */
+  .visual-box {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin: 10px 0 12px;
+  }
+
+  .visual-box svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  /* ステップ2：3スキル比較 */
+  .skill-selector {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .skill-btn {
+    border: 1.5px solid var(--border);
+    background: var(--surface-soft);
+    border-radius: 10px;
+    padding: 10px 8px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s ease;
+    font-weight: 800;
+    font-size: 14px;
+    color: var(--text);
+  }
+
+  .skill-btn small {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .skill-btn.active {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+  }
+
+  .skill-btn.active small {
+    color: var(--primary-dark);
+  }
+
+  .skill-detail {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+  }
+
+  .skill-detail h3 {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--primary-dark);
+    margin-bottom: 6px;
+  }
+
+  .skill-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0 10px;
+  }
+
+  .chip {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+  }
+
+  /* コード・プロンプトボックス */
+  .prompt-block {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 13.5px;
+    line-height: 1.65;
+    margin: 8px 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .prompt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    margin-bottom: 4px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--navy);
+  }
+
+  /* ステップ3：Canvas摩擦シミュレーター */
+  .canvas-container {
+    width: 100%;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    margin: 10px 0 14px;
+  }
+
+  #simCanvas {
+    display: block;
+    width: 100%;
+    height: 300px;
+  }
+
+  .controls-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 12px;
+  }
+
+  .slider-box {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .slider-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+
+  .slider-val {
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .slider-val.amber {
+    background: var(--accent-light);
+    color: #b45309;
+  }
+
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
+  .sim-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 700;
+    flex-wrap: wrap;
+  }
+
+  /* ステップ4：ミニクイズ */
+  .quiz-item {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+
+  .quiz-q {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--navy);
+    margin-bottom: 10px;
+  }
+
+  .quiz-opts {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .quiz-opt {
+    padding: 9px 12px;
+    border-radius: 9px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .quiz-opt:hover {
+    border-color: #94a3b8;
+  }
+
+  .quiz-opt.correct {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+  }
+
+  .quiz-opt.wrong {
+    border-color: var(--danger);
+    background: var(--danger-light);
+    color: #991b1b;
+  }
+
+  .quiz-fb {
+    display: none;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .quiz-fb.show {
+    display: block;
+  }
+
+  .score-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    padding: 12px 16px;
+    border-radius: 12px;
+    font-weight: 800;
+    font-size: 15px;
+  }
+
+  /* 下部ナビゲーション */
+  .step-footer {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 18px;
+    box-shadow: var(--shadow);
+  }
+
+  .footer-indicator {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+
+  /* モーダル（ソースコード表示） */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.62);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 100;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-dialog {
+    width: 100%;
+    max-width: 820px;
+    max-height: 86vh;
+    background: var(--surface);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25);
+  }
+
+  .modal-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .modal-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--navy);
+  }
+
+  .modal-body {
+    flex: 1;
+    overflow: auto;
+    padding: 14px 18px;
+    background: #0f172a;
+  }
+
+  .source-pre {
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .modal-footer {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    background: var(--surface);
+  }
+
+  /* トースト */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--navy);
+    color: #ffffff;
+    padding: 10px 20px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 700;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 150;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* レスポンシブ：768px以下で1カラム縦積み */
+  @media (max-width: 768px) {
+    .app-wrapper {
+      padding: 12px 12px 28px;
+    }
+
+    .app-header {
+      padding: 14px 16px;
+    }
+
+    .app-title {
+      font-size: 18px;
+    }
+
+    .step-nav {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .two-col {
+      grid-template-columns: 1fr;
+    }
+
+    .controls-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .card {
+      padding: 16px;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="app-wrapper">
+  <!-- ヘッダー -->
+  <header class="app-header">
+    <div class="header-left">
+      <div class="brand-row">
+        <span class="badge">📘 しゅう爺（Shu-jii）note紹介</span>
+        <span class="badge pc">💻 PC大画面・2カラム構成</span>
+      </div>
+      <h1 class="app-title">「AIに聞くだけ」から「触って試す」へ。1ファイル完結のWebアプリ作成</h1>
+      <p class="app-subtitle">Geminiスキル（指示書）を使って、学習や業務に使えるインタラクティブ教材を一瞬で作る方法</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn" id="openSourceBtn">&lt;/&gt; ソース表示</button>
+      <button type="button" class="btn btn-primary" id="downloadBtn">⬇ HTML保存</button>
+    </div>
+  </header>
+
+  <!-- 4ステップ・タブナビゲーション -->
+  <nav class="step-nav" aria-label="学習ステップ">
+    <button type="button" class="step-tab active" data-step="0">
+      <span class="step-num">1</span>
+      <span class="step-label">全体像<small>聞く → 触る</small></span>
+    </button>
+    <button type="button" class="step-tab" data-step="1">
+      <span class="step-num">2</span>
+      <span class="step-label">3つのスキル比較<small>webapp / pcapp / webphone</small></span>
+    </button>
+    <button type="button" class="step-tab" data-step="2">
+      <span class="step-num">3</span>
+      <span class="step-label">サンプル体験<small>壁打ちで拡張する</small></span>
+    </button>
+    <button type="button" class="step-tab" data-step="3">
+      <span class="step-num">4</span>
+      <span class="step-label">実践＆クイズ<small>コピペ集・確認</small></span>
+    </button>
+  </nav>
+
+  <!-- ステップ1：全体像 -->
+  <section class="step-panel active" id="step-0">
+    <div class="two-col">
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>文字を読むだけだと「わかった気」で終わる</h2>
+        <p>
+          AIに質問して長い文章の解説を読むと、その瞬間は納得したように感じます。しかし、いざ自分で説明しようとしたり、数字を変えて試そうとしたりすると、意外と頭に残っていないことがあります。
+        </p>
+        <div class="callout">
+          <strong>しゅう爺のnoteが提案する新しい使い方：</strong><br>
+          AIに「文字の解説」を書かせる代わりに、<strong>ブラウザだけで動く1ファイル完結のHTMLアプリ</strong>を作らせて、自分の手で動かしながら確かめる方法です。
+        </div>
+        <ul class="point-list">
+          <li><span class="point-icon">🧩</span><div><strong>1ファイル完結</strong>だから、外部環境やインストールが不要。ダブルクリックやリンクだけでそのまま動きます。</div></li>
+          <li><span class="point-icon">🎛️</span><div>スライダーやタブを<strong>自分の手で操作する</strong>ので、仕組みや因果関係が直感的に腑に落ちます。</div></li>
+          <li><span class="point-icon">🔄</span><div>気に入ったアプリは「ソース表示」「HTML保存」でそのまま手元に残し、配布や再利用ができます。</div></li>
+        </ul>
+        <div style="margin-top:16px;">
+          <a class="btn btn-blue" href="https://note.com/proper_cosmos925/n/nbc7fa035845f" target="_blank" rel="noopener noreferrer">
+            元のnote記事（しゅう爺）を読む ↗
+          </a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>図解：チャット文字情報 vs 1ファイル完結Webアプリ</h2>
+        <div class="visual-box">
+          <svg viewBox="0 0 540 310" role="img" aria-label="チャット文字情報と1ファイル完結Webアプリの比較図">
+            <!-- 背景カード左：従来のチャット -->
+            <rect x="12" y="18" width="222" height="274" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"></rect>
+            <rect x="28" y="34" width="190" height="34" rx="8" fill="#e2e8f0"></rect>
+            <text x="123" y="56" text-anchor="middle" font-size="14" font-weight="800" fill="#334155">これまでの「AIに聞く」</text>
+
+            <!-- チャット吹き出し -->
+            <rect x="34" y="88" width="150" height="28" rx="10" fill="#cbd5e1"></rect>
+            <text x="48" y="106" font-size="11" font-weight="700" fill="#334155">摩擦って何ですか？</text>
+
+            <rect x="52" y="128" width="160" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"></rect>
+            <rect x="66" y="144" width="132" height="8" rx="4" fill="#94a3b8"></rect>
+            <rect x="66" y="160" width="120" height="8" rx="4" fill="#cbd5e1"></rect>
+            <rect x="66" y="176" width="130" height="8" rx="4" fill="#cbd5e1"></rect>
+            <rect x="66" y="192" width="102" height="8" rx="4" fill="#cbd5e1"></rect>
+            <rect x="66" y="208" width="78" height="8" rx="4" fill="#e2e8f0"></rect>
+
+            <rect x="34" y="238" width="178" height="36" rx="8" fill="#f1f5f9"></rect>
+            <text x="123" y="261" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b">読むだけ（受動的）…</text>
+
+            <!-- 中央矢印 -->
+            <polygon points="246,144 274,144 274,132 296,155 274,178 274,166 246,166" fill="#0f766e"></polygon>
+
+            <!-- 背景カード右：1ファイルWebアプリ -->
+            <rect x="306" y="18" width="222" height="274" rx="16" fill="#e6f6f4" stroke="#0f766e" stroke-width="2.5"></rect>
+            <rect x="322" y="34" width="190" height="34" rx="8" fill="#0f766e"></rect>
+            <text x="417" y="56" text-anchor="middle" font-size="14" font-weight="800" fill="#ffffff">これからの「触って試す」</text>
+
+            <!-- アプリ内ミニUI -->
+            <rect x="326" y="84" width="182" height="142" rx="12" fill="#ffffff" stroke="#99f6e4" stroke-width="2"></rect>
+            <!-- タブ -->
+            <rect x="338" y="96" width="48" height="16" rx="5" fill="#0f766e"></rect>
+            <rect x="392" y="96" width="48" height="16" rx="5" fill="#e2e8f0"></rect>
+            <rect x="446" y="96" width="48" height="16" rx="5" fill="#e2e8f0"></rect>
+
+            <!-- グラフ -->
+            <polyline points="342,174 374,160 406,134 438,144 486,128" fill="none" stroke="#2563eb" stroke-width="3" stroke-linecap="round"></polyline>
+            <circle cx="406" cy="134" r="5" fill="#f59e0b" stroke="#ffffff" stroke-width="1.5"></circle>
+            <line x1="340" y1="180" x2="492" y2="180" stroke="#cbd5e1" stroke-width="1.5"></line>
+
+            <!-- スライダー -->
+            <line x1="342" y1="202" x2="490" y2="202" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"></line>
+            <line x1="342" y1="202" x2="424" y2="202" stroke="#0f766e" stroke-width="5" stroke-linecap="round"></line>
+            <circle cx="424" cy="202" r="8" fill="#f59e0b" stroke="#ffffff" stroke-width="2"></circle>
+
+            <rect x="326" y="238" width="182" height="36" rx="8" fill="#ccfbf1"></rect>
+            <text x="417" y="261" text-anchor="middle" font-size="12.5" font-weight="800" fill="#115e59">動かして納得！（能動的）</text>
+          </svg>
+        </div>
+        <p style="font-size:14px;color:var(--text-muted);">
+          ※このページ自体も、しゅう爺のnoteで紹介されている「1ファイル完結のHTMLアプリ」の仕組みで作られています。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ステップ2：3つのスキル比較 -->
+  <section class="step-panel" id="step-1">
+    <div class="two-col">
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>Gemini「スキル」ってなに？</h2>
+        <p>
+          スキルとは、AIに<strong>「いつもの作り方を覚えておいてもらう指示書」</strong>のことです。毎回「1ファイルで書いて」「タブを付けて」「スマホでも崩れないようにして」と長くお願いしなくても、テーマを伝えるだけで高品質なアプリが返ってきます。
+        </p>
+        <div class="callout blue">
+          <strong>他のAIでもそのまま使える！</strong><br>
+          Geminiのスキル機能だけでなく、<strong>ChatGPT</strong>（カスタム指示・GPTs・チャット貼付）や<strong>Copilot</strong>でも、日本語の指示文としてそのまま活用できます。
+        </div>
+        <ul class="point-list">
+          <li><span class="point-icon">📱</span><div><strong>利用シーンで使い分け：</strong>PCでじっくり見比べたいとき、スマホで片手操作したいとき、タブレットと共用したいときなど、目的に合わせて3種類が公開されています。</div></li>
+          <li><span class="point-icon">💾</span><div><strong>保存と共有がラク：</strong>どのスキルも「ソース表示」と「HTML保存」を標準で組み込む設計なので、配布もバックアップも簡単です。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>3つのスキルを比較してみよう</h2>
+        <div class="skill-selector" role="tablist" aria-label="スキル切り替え">
+          <button type="button" class="skill-btn active" data-skill="webapp">
+            webapp<small>タブレット・共用</small>
+          </button>
+          <button type="button" class="skill-btn" data-skill="pcapp">
+            pcapp<small>PC大画面向け</small>
+          </button>
+          <button type="button" class="skill-btn" data-skill="webphone">
+            webphone<small>スマホ専用</small>
+          </button>
+        </div>
+
+        <div class="visual-box">
+          <svg id="skillSvg" viewBox="0 0 500 200" role="img" aria-label="選択したスキルの画面レイアウト図"><rect x="34" y="20" width="248" height="160" rx="14" fill="#ffffff" stroke="#0f766e" stroke-width="2.5"></rect><rect x="52" y="36" width="212" height="22" rx="6" fill="#e6f6f4"></rect><rect x="52" y="68" width="128" height="94" rx="8" fill="#f1f5f9"></rect><rect x="190" y="68" width="74" height="94" rx="8" fill="#fef3c7"></rect><text x="158" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#0f766e">タブレット / PC</text><polygon points="300,94 320,94 320,86 336,100 320,114 320,106 300,106" fill="#2563eb"></polygon><rect x="352" y="34" width="108" height="146" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="2.5"></rect><rect x="366" y="48" width="80" height="18" rx="4" fill="#eff6ff"></rect><rect x="366" y="74" width="80" height="44" rx="6" fill="#e6f6f4"></rect><rect x="366" y="126" width="80" height="38" rx="6" fill="#fef3c7"></rect><text x="406" y="194" text-anchor="middle" font-size="11" font-weight="800" fill="#2563eb">自動で1カラム化</text></svg>
+        </div>
+
+        <div class="skill-detail">
+          <h3 id="skillTitle">webapp（タブレット・共用版）</h3>
+          <div class="skill-meta" id="skillChips"><span class="chip">PC・タブレット・スマホ全対応</span><span class="chip">768px以下で自動1カラム</span><span class="chip">汎用バランス型</span></div>
+          <p id="skillDesc" style="font-size:14px;margin-bottom:8px;">1つのファイルでPC・タブレット・スマホすべてに対応する万能型。学校や職場でいろいろな端末が混在するときに最適です。</p>
+          <div class="prompt-header">
+            <span>おすすめプロンプト例</span>
+            <button type="button" class="btn btn-sm" id="copySkillPromptBtn">📋 コピー</button>
+          </div>
+          <div class="prompt-block" id="skillPrompt">webappスキルを使って、「日本の気候区分」を中学生向けに解説する1ファイル完結Webアプリを作成してください。図解とクイズも入れてください。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ステップ3：サンプル体験＆壁打ち拡張 -->
+  <section class="step-panel" id="step-2">
+    <div class="two-col">
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>たたき台がすぐできる → 壁打ちで育てる</h2>
+        <p>
+          しゅう爺のnoteでは、高校物理の<strong>「静止摩擦と動摩擦」</strong>や、高校歴史総合の<strong>「日清戦争」</strong>といったサンプルアプリが紹介されています。
+        </p>
+        <div class="callout amber">
+          <strong>ここが一番おもしろいポイント！</strong><br>
+          最初から完璧を目指さなくても、まず1本目のたたき台が一瞬で完成します。あとはAIとの<strong>壁打ち（対話）</strong>で「グラフも足して」「クイズを1問増やして」と少しずつ拡張していけます。
+        </div>
+        <ul class="point-list">
+          <li><span class="point-icon">✨</span><div><strong>端末ごとの最適化も一瞬：</strong>PC版ができあがったあと、「これをスマホ版・タブレット版に最適化して」と頼むだけで、レイアウトを自動で作り分けてくれます。</div></li>
+          <li><span class="point-icon">🔬</span><div><strong>右のシミュレーターを触ってみよう：</strong>「引く力」と「最大静止摩擦力」のスライダーを動かすと、矢印の長さ・物体の位置・状態・関係グラフがリアルタイムに連動します。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>ミニ摩擦シミュレーター（Canvasリアルタイム連動）</h2>
+        <div class="canvas-container">
+          <canvas id="simCanvas"></canvas>
+        </div>
+
+        <div class="controls-grid">
+          <div class="slider-box">
+            <div class="slider-top">
+              <span>引く力 (F)</span>
+              <span class="slider-val amber" id="pullForceLabel">4 N</span>
+            </div>
+            <input type="range" id="pullForceSlider" min="0" max="12" step="1" value="4">
+          </div>
+          <div class="slider-box">
+            <div class="slider-top">
+              <span>最大静止摩擦力 (fmax)</span>
+              <span class="slider-val" id="maxFricLabel">6 N</span>
+            </div>
+            <input type="range" id="maxFricSlider" min="2" max="10" step="1" value="6">
+          </div>
+        </div>
+
+        <div class="sim-status-bar">
+          <span id="simStatusText">状態：静止中（引く力 4N &lt; 最大静止摩擦力 6N）</span>
+          <button type="button" class="btn btn-sm" id="resetSimBtn">↺ リセット</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ステップ4：実践＆理解度クイズ -->
+  <section class="step-panel" id="step-3">
+    <div class="two-col">
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>そのまま使えるコピペ指示集</h2>
+        <p style="font-size:14.5px;color:var(--text-muted);">
+          スキルを登録したら、テーマを入れ替えるだけですぐに1本目のWebアプリが作れます。
+        </p>
+
+        <div class="prompt-header">
+          <span>① 基本プロンプト（学習・解説アプリ作成）</span>
+          <button type="button" class="btn btn-sm copy-target-btn" data-target="prompt1">📋 コピー</button>
+        </div>
+        <div class="prompt-block" id="prompt1">「高校物理：静止摩擦と動摩擦」をテーマに、スライダーで力を変えて動きを試せる1ファイル完結の解説Webアプリを作成してください。図解・ミニクイズ・ソース表示・HTML保存ボタンも入れてください。</div>
+
+        <div class="prompt-header">
+          <span>② スマホ版・タブレット版に最適化する追加指示</span>
+          <button type="button" class="btn btn-sm copy-target-btn" data-target="prompt2">📋 コピー</button>
+        </div>
+        <div class="prompt-block" id="prompt2">このWebアプリを、スマホの縦画面（最大幅480px・片手操作）に最適化した1カラム構成に作り変えてください。ボタンはタップしやすいサイズにして、下部に固定の「前へ / 次へ」ナビゲーションを付けてください。</div>
+
+        <div class="prompt-header">
+          <span>③ AIとの壁打ちで機能を拡張する一言</span>
+          <button type="button" class="btn btn-sm copy-target-btn" data-target="prompt3">📋 コピー</button>
+        </div>
+        <div class="prompt-block" id="prompt3">いい感じです！右側のシミュレーターに「現在の状態がひと目でわかる関係グラフ」を追加して、初期値に戻せるリセットボタンも付けてください。</div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title"><span class="bar"></span>理解度チェック（全3問）</h2>
+        <div id="quizContainer"><div class="quiz-item"><div class="quiz-q">Q1. しゅう爺のnoteが提案する「触って試す」ためのアプリ形式はどれ？</div><div class="quiz-opts"><button type="button" class="quiz-opt">外部サーバー必須のシステム</button><button type="button" class="quiz-opt">1ファイル完結のHTMLアプリ</button><button type="button" class="quiz-opt">スライドPDFの配布</button></div><div class="quiz-fb"></div></div><div class="quiz-item"><div class="quiz-q">Q2. PC大画面向けの2カラム構成（左：解説 / 右：操作）に対応するスキル名は？</div><div class="quiz-opts"><button type="button" class="quiz-opt">webapp</button><button type="button" class="quiz-opt">pcapp</button><button type="button" class="quiz-opt">webphone</button></div><div class="quiz-fb"></div></div><div class="quiz-item"><div class="quiz-q">Q3. 公開されているスキル（指示書）は、Gemini以外のAIでも使えますか？</div><div class="quiz-opts"><button type="button" class="quiz-opt">ChatGPTやCopilotでもテキストとして使える</button><button type="button" class="quiz-opt">Gemini以外では動かない</button><button type="button" class="quiz-opt">英語に書き換えないと使えない</button></div><div class="quiz-fb"></div></div></div>
+        <div class="score-panel">
+          <span id="scoreDisplay">スコア：0 / 3</span>
+          <button type="button" class="btn btn-sm" id="resetQuizBtn">もう一度挑戦</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 下部「前へ / 次へ」ナビゲーション -->
+  <footer class="step-footer">
+    <button type="button" class="btn" id="prevBtn" disabled="">← 前へ</button>
+    <span class="footer-indicator" id="stepIndicator">ステップ 1 / 4</span>
+    <button type="button" class="btn btn-primary" id="nextBtn">次へ →</button>
+  </footer>
+</div>
+
+<!-- ソースコード表示モーダル -->
+<div class="modal-backdrop" id="sourceModal" role="dialog" aria-modal="true" aria-labelledby="sourceModalTitle">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <div class="modal-title" id="sourceModalTitle">skill-intro-pc.html のソースコード</div>
+      <button type="button" class="btn btn-sm" id="closeSourceBtn">閉じる</button>
+    </div>
+    <div class="modal-body">
+      <pre class="source-pre" id="sourceCodePre"></pre>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" id="copySourceBtn">📋 ワンタップコピー</button>
+    </div>
+  </div>
+</div>
+
+<!-- トースト通知 -->
+<div class="toast" id="toast">コピーしました！</div>
+
+<script>
+(function() {
+  // ===== トースト通知 =====
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function() {
+      toastEl.classList.remove('show');
+    }, 2000);
+  }
+
+  // ===== クリップボードコピー共通 =====
+  function copyText(text, message) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      showToast(message || 'コピーしました！');
+    } catch (err) {
+      showToast('コピーに失敗しました');
+    }
+    document.body.removeChild(ta);
+  }
+
+  // ===== ステップ切り替え =====
+  var currentStep = 0;
+  var totalSteps = 4;
+  var tabs = document.querySelectorAll('.step-tab');
+  var panels = document.querySelectorAll('.step-panel');
+  var prevBtn = document.getElementById('prevBtn');
+  var nextBtn = document.getElementById('nextBtn');
+  var stepIndicator = document.getElementById('stepIndicator');
+
+  function goToStep(index) {
+    if (index < 0 || index >= totalSteps) return;
+    currentStep = index;
+
+    tabs.forEach(function(tab, i) {
+      tab.classList.toggle('active', i === currentStep);
+    });
+    panels.forEach(function(panel, i) {
+      panel.classList.toggle('active', i === currentStep);
+    });
+
+    prevBtn.disabled = currentStep === 0;
+    nextBtn.disabled = currentStep === totalSteps - 1;
+    nextBtn.textContent = currentStep === totalSteps - 1 ? '完了 ✓' : '次へ →';
+    stepIndicator.textContent = 'ステップ ' + (currentStep + 1) + ' / ' + totalSteps;
+
+    // ステップ3（摩擦シミュレーター）表示時にCanvasサイズを再計算＆再描画
+    if (currentStep === 2) {
+      requestAnimationFrame(function() {
+        resizeAndDrawSim();
+      });
+    }
+  }
+
+  tabs.forEach(function(tab) {
+    tab.addEventListener('click', function() {
+      goToStep(Number(tab.getAttribute('data-step')));
+    });
+  });
+
+  prevBtn.addEventListener('click', function() { goToStep(currentStep - 1); });
+  nextBtn.addEventListener('click', function() { goToStep(currentStep + 1); });
+
+  // ===== ステップ2：3スキル比較 =====
+  var skillData = {
+    webapp: {
+      title: 'webapp（タブレット・共用版）',
+      chips: ['PC・タブレット・スマホ全対応', '768px以下で自動1カラム', '汎用バランス型'],
+      desc: '1つのファイルでPC・タブレット・スマホすべてに対応する万能型。学校や職場でいろいろな端末が混在するときに最適です。',
+      prompt: 'webappスキルを使って、「日本の気候区分」を中学生向けに解説する1ファイル完結Webアプリを作成してください。図解とクイズも入れてください。',
+      svg:
+        '<rect x="34" y="20" width="248" height="160" rx="14" fill="#ffffff" stroke="#0f766e" stroke-width="2.5"/>' +
+        '<rect x="52" y="36" width="212" height="22" rx="6" fill="#e6f6f4"/>' +
+        '<rect x="52" y="68" width="128" height="94" rx="8" fill="#f1f5f9"/>' +
+        '<rect x="190" y="68" width="74" height="94" rx="8" fill="#fef3c7"/>' +
+        '<text x="158" y="18" text-anchor="middle" font-size="11" font-weight="800" fill="#0f766e">タブレット / PC</text>' +
+        '<polygon points="300,94 320,94 320,86 336,100 320,114 320,106 300,106" fill="#2563eb"/>' +
+        '<rect x="352" y="34" width="108" height="146" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="2.5"/>' +
+        '<rect x="366" y="48" width="80" height="18" rx="4" fill="#eff6ff"/>' +
+        '<rect x="366" y="74" width="80" height="44" rx="6" fill="#e6f6f4"/>' +
+        '<rect x="366" y="126" width="80" height="38" rx="6" fill="#fef3c7"/>' +
+        '<text x="406" y="194" text-anchor="middle" font-size="11" font-weight="800" fill="#2563eb">自動で1カラム化</text>'
+    },
+    pcapp: {
+      title: 'pcapp（PC大画面・2カラム版）',
+      chips: ['PCワイド画面向け', '左：解説 / 右：操作', '学習・分析に最適'],
+      desc: '左カラムで解説やストーリーを読みながら、右カラムでグラフやシミュレーターを同時に動かせる見通しの良い構成です。',
+      prompt: 'pcappスキルを使って、「複利のしくみと資産推移」をシミュレーションできるPC向け2カラムWebアプリを作成してください。',
+      svg:
+        '<rect x="44" y="18" width="412" height="164" rx="14" fill="#ffffff" stroke="#0f766e" stroke-width="2.5"/>' +
+        '<rect x="64" y="34" width="372" height="24" rx="6" fill="#e6f6f4"/>' +
+        '<text x="250" y="50" text-anchor="middle" font-size="11.5" font-weight="800" fill="#115e59">ヘッダー（タイトル・ソース表示・HTML保存）</text>' +
+        '<rect x="64" y="68" width="176" height="96" rx="8" fill="#f1f5f9"/>' +
+        '<text x="152" y="114" text-anchor="middle" font-size="12" font-weight="800" fill="#334155">左カラム</text>' +
+        '<text x="152" y="132" text-anchor="middle" font-size="10.5" fill="#64748b">解説・ストーリー</text>' +
+        '<rect x="254" y="68" width="182" height="96" rx="8" fill="#eff6ff" stroke="#bfdbfe"/>' +
+        '<text x="345" y="114" text-anchor="middle" font-size="12" font-weight="800" fill="#1d4ed8">右カラム</text>' +
+        '<text x="345" y="132" text-anchor="middle" font-size="10.5" fill="#2563eb">図解・スライダー体験</text>'
+    },
+    webphone: {
+      title: 'webphone（スマホ専用・1カラム版）',
+      chips: ['最大幅480px設計', '片手・親指操作', '固定タブ＋下部ナビ'],
+      desc: 'スマホ縦画面での読みやすさと押しやすさに特化。通勤中やスキマ時間にサクサク触れるコンパクトな教材にピッタリです。',
+      prompt: 'webphoneスキルを使って、「英単語の基本前置詞イメージ」を片手で学べるスマホ専用Webアプリを作成してください。',
+      svg:
+        '<rect x="180" y="12" width="140" height="176" rx="20" fill="#ffffff" stroke="#0f766e" stroke-width="3"/>' +
+        '<rect x="226" y="21" width="48" height="5" rx="2.5" fill="#cbd5e1"/>' +
+        '<rect x="196" y="34" width="108" height="22" rx="5" fill="#e6f6f4"/>' +
+        '<rect x="196" y="64" width="108" height="52" rx="8" fill="#f1f5f9"/>' +
+        '<text x="250" y="94" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">1カラム縦積み</text>' +
+        '<rect x="196" y="124" width="108" height="22" rx="6" fill="#fef3c7"/>' +
+        '<rect x="196" y="156" width="50" height="20" rx="5" fill="#cbd5e1"/>' +
+        '<rect x="254" y="156" width="50" height="20" rx="5" fill="#0f766e"/>'
+    }
+  };
+
+  var skillBtns = document.querySelectorAll('.skill-btn');
+  var skillSvg = document.getElementById('skillSvg');
+  var skillTitle = document.getElementById('skillTitle');
+  var skillChips = document.getElementById('skillChips');
+  var skillDesc = document.getElementById('skillDesc');
+  var skillPrompt = document.getElementById('skillPrompt');
+
+  function selectSkill(key) {
+    var d = skillData[key];
+    skillBtns.forEach(function(b) {
+      b.classList.toggle('active', b.getAttribute('data-skill') === key);
+    });
+    skillSvg.innerHTML = d.svg;
+    skillTitle.textContent = d.title;
+    skillDesc.textContent = d.desc;
+    skillPrompt.textContent = d.prompt;
+    skillChips.innerHTML = d.chips.map(function(c) {
+      return '<span class="chip">' + c + '</span>';
+    }).join('');
+  }
+
+  skillBtns.forEach(function(b) {
+    b.addEventListener('click', function() {
+      selectSkill(b.getAttribute('data-skill'));
+    });
+  });
+
+  document.getElementById('copySkillPromptBtn').addEventListener('click', function() {
+    copyText(skillPrompt.textContent, 'プロンプト例をコピーしました！');
+  });
+
+  selectSkill('webapp');
+
+  // ===== ステップ3：Canvasミニ摩擦シミュレーター =====
+  var simCanvas = document.getElementById('simCanvas');
+  var ctx = simCanvas.getContext('2d');
+  var pullForceSlider = document.getElementById('pullForceSlider');
+  var maxFricSlider = document.getElementById('maxFricSlider');
+  var pullForceLabel = document.getElementById('pullForceLabel');
+  var maxFricLabel = document.getElementById('maxFricLabel');
+  var simStatusText = document.getElementById('simStatusText');
+
+  function drawArrow(x1, y1, x2, y2, color, width) {
+    var headLen = 10;
+    var angle = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+    ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function resizeAndDrawSim() {
+    var container = simCanvas.parentElement;
+    var w = Math.max(300, Math.floor(container.clientWidth));
+    var h = 300;
+    var dpr = window.devicePixelRatio || 1;
+    simCanvas.width = w * dpr;
+    simCanvas.height = h * dpr;
+    simCanvas.style.width = w + 'px';
+    simCanvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    var F = Number(pullForceSlider.value);
+    var fmax = Number(maxFricSlider.value);
+    var fk = Math.max(1, Math.round(fmax * 0.65)); // 動摩擦力（最大静止摩擦力より小さい）
+
+    var moving = F > fmax;
+    var atLimit = F === fmax;
+    var currentFric = moving ? fk : F;
+
+    pullForceLabel.textContent = F + ' N';
+    maxFricLabel.textContent = fmax + ' N';
+
+    if (moving) {
+      simStatusText.textContent = '状態：動き出した！（動摩擦力 ' + fk + 'N）';
+      simStatusText.style.color = '#0f766e';
+    } else if (atLimit) {
+      simStatusText.textContent = '状態：最大静止摩擦（動き出す直前！）';
+      simStatusText.style.color = '#b45309';
+    } else {
+      simStatusText.textContent = '状態：静止中（引く力 ' + F + 'N < 最大静止摩擦力 ' + fmax + 'N）';
+      simStatusText.style.color = '#334155';
+    }
+
+    // クリア
+    ctx.clearRect(0, 0, w, h);
+
+    // 上段：物体と力の矢印エリア
+    var floorY = 122;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, w, floorY + 26);
+
+    // 床
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(16, floorY, w - 32, 10);
+
+    // 物体位置
+    var boxW = 68;
+    var boxH = 44;
+    var baseBoxX = Math.max(58, Math.min(w * 0.24, 130));
+    var slideOffset = moving ? (F - fmax) * Math.min(26, (w - baseBoxX - boxW - 110) / 6) : 0;
+    var boxX = baseBoxX + Math.max(0, slideOffset);
+    var boxY = floorY - boxH;
+
+    // 物体描画
+    ctx.fillStyle = moving ? '#0f766e' : '#2563eb';
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(boxX, boxY, boxW, boxH, 8) : ctx.rect(boxX, boxY, boxW, boxH);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('物体', boxX + boxW / 2, boxY + 27);
+
+    // 引く力の矢印
+    var scale = 7.5;
+    if (F > 0) {
+      drawArrow(boxX + boxW + 2, boxY + boxH / 2, boxX + boxW + 12 + F * scale, boxY + boxH / 2, '#f59e0b', 4);
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 11.5px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('引く力 ' + F + 'N', boxX + boxW + 8, boxY + 8);
+    }
+
+    // 摩擦力の矢印
+    if (currentFric > 0) {
+      var fricStartX = boxX - 2;
+      var fricEndX = Math.max(20, boxX - 12 - currentFric * scale);
+      drawArrow(fricStartX, floorY - 6, fricEndX, floorY - 6, '#dc2626', 3.5);
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 11.5px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText((moving ? '動摩擦 ' : '静止摩擦 ') + currentFric + 'N', 20, floorY - 26);
+    }
+
+    // 下段：関係グラフ（引く力 vs 摩擦力）
+    var gx = 52;
+    var gy = 172;
+    var gw = w - 82;
+    var gh = 96;
+    var maxX = 12;
+    var maxY = 12;
+
+    // 軸
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx, gy + gh);
+    ctx.lineTo(gx + gw, gy + gh);
+    ctx.stroke();
+
+    // 軸ラベル
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('摩擦力 (N)', 10, gy + 10);
+    ctx.textAlign = 'right';
+    ctx.fillText('引く力 (N)', gx + gw, gy + gh + 20);
+
+    function px(valX) { return gx + (valX / maxX) * gw; }
+    function py(valY) { return gy + gh - (valY / maxY) * gh; }
+
+    // グラフ折れ線（静止→最大静止→動摩擦）
+    ctx.strokeStyle = '#0f766e';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(0));
+    ctx.lineTo(px(fmax), py(fmax));
+    ctx.lineTo(px(fmax), py(fk));
+    ctx.lineTo(px(12), py(fk));
+    ctx.stroke();
+
+    // 現在の点
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px(F), py(currentFric), 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 最大静止摩擦のラベル
+    ctx.fillStyle = '#0f766e';
+    ctx.font = 'bold 10.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('最大静止摩擦 ' + fmax + 'N', px(fmax), Math.max(gy + 12, py(fmax) - 8));
+  }
+
+  pullForceSlider.addEventListener('input', resizeAndDrawSim);
+  maxFricSlider.addEventListener('input', resizeAndDrawSim);
+  document.getElementById('resetSimBtn').addEventListener('click', function() {
+    pullForceSlider.value = 4;
+    maxFricSlider.value = 6;
+    resizeAndDrawSim();
+    showToast('シミュレーターをリセットしました');
+  });
+
+  window.addEventListener('resize', function() {
+    if (currentStep === 2) resizeAndDrawSim();
+  });
+
+  // ===== ステップ4：コピペボタン =====
+  document.querySelectorAll('.copy-target-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var target = document.getElementById(btn.getAttribute('data-target'));
+      if (target) copyText(target.textContent, 'プロンプトをコピーしました！');
+    });
+  });
+
+  // ===== ステップ4：3問のミニクイズ =====
+  var quizData = [
+    {
+      q: 'Q1. しゅう爺のnoteが提案する「触って試す」ためのアプリ形式はどれ？',
+      opts: ['外部サーバー必須のシステム', '1ファイル完結のHTMLアプリ', 'スライドPDFの配布'],
+      ans: 1,
+      exp: '正解！HTML・CSS・JSを1ファイルにまとめることで、配布やオフライン利用がとても手軽になります。'
+    },
+    {
+      q: 'Q2. PC大画面向けの2カラム構成（左：解説 / 右：操作）に対応するスキル名は？',
+      opts: ['webapp', 'pcapp', 'webphone'],
+      ans: 1,
+      exp: '正解！「pcapp」がPC大画面向けの2カラム構成スキルです。'
+    },
+    {
+      q: 'Q3. 公開されているスキル（指示書）は、Gemini以外のAIでも使えますか？',
+      opts: ['ChatGPTやCopilotでもテキストとして使える', 'Gemini以外では動かない', '英語に書き換えないと使えない'],
+      ans: 0,
+      exp: '正解！日本語の指示書なので、ChatGPTやCopilotでもそのまま活用できます。'
+    }
+  ];
+
+  var quizContainer = document.getElementById('quizContainer');
+  var scoreDisplay = document.getElementById('scoreDisplay');
+  var answeredMap = {};
+
+  function renderQuiz() {
+    answeredMap = {};
+    scoreDisplay.textContent = 'スコア：0 / ' + quizData.length;
+    quizContainer.innerHTML = '';
+
+    quizData.forEach(function(item, qIdx) {
+      var box = document.createElement('div');
+      box.className = 'quiz-item';
+
+      var qEl = document.createElement('div');
+      qEl.className = 'quiz-q';
+      qEl.textContent = item.q;
+      box.appendChild(qEl);
+
+      var optsEl = document.createElement('div');
+      optsEl.className = 'quiz-opts';
+
+      var fbEl = document.createElement('div');
+      fbEl.className = 'quiz-fb';
+
+      item.opts.forEach(function(optText, oIdx) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-opt';
+        btn.textContent = optText;
+        btn.addEventListener('click', function() {
+          if (answeredMap[qIdx] !== undefined) return;
+          var isCorrect = (oIdx === item.ans);
+          answeredMap[qIdx] = isCorrect;
+
+          optsEl.querySelectorAll('.quiz-opt').forEach(function(b, idx) {
+            if (idx === item.ans) b.classList.add('correct');
+            else if (idx === oIdx) b.classList.add('wrong');
+          });
+
+          fbEl.textContent = (isCorrect ? '⭕ ' : '❌ ') + item.exp;
+          fbEl.style.background = isCorrect ? '#e6f6f4' : '#fee2e2';
+          fbEl.style.color = isCorrect ? '#115e59' : '#991b1b';
+          fbEl.classList.add('show');
+
+          var score = Object.keys(answeredMap).filter(function(k) { return answeredMap[k]; }).length;
+          scoreDisplay.textContent = 'スコア：' + score + ' / ' + quizData.length;
+        });
+        optsEl.appendChild(btn);
+      });
+
+      box.appendChild(optsEl);
+      box.appendChild(fbEl);
+      quizContainer.appendChild(box);
+    });
+  }
+
+  document.getElementById('resetQuizBtn').addEventListener('click', renderQuiz);
+  renderQuiz();
+
+  // ===== 必須機能1：ソースコード表示モーダル =====
+  var sourceModal = document.getElementById('sourceModal');
+  var sourceCodePre = document.getElementById('sourceCodePre');
+
+  function getFullSourceHtml() {
+    return '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  }
+
+  document.getElementById('openSourceBtn').addEventListener('click', function() {
+    sourceCodePre.textContent = getFullSourceHtml();
+    sourceModal.classList.add('open');
+  });
+
+  document.getElementById('closeSourceBtn').addEventListener('click', function() {
+    sourceModal.classList.remove('open');
+  });
+
+  sourceModal.addEventListener('click', function(e) {
+    if (e.target === sourceModal) sourceModal.classList.remove('open');
+  });
+
+  document.getElementById('copySourceBtn').addEventListener('click', function() {
+    copyText(getFullSourceHtml(), 'HTMLソースをコピーしました！');
+  });
+
+  // ===== 必須機能2：HTMLダウンロード（skill-intro-pc.html） =====
+  document.getElementById('downloadBtn').addEventListener('click', function() {
+    try {
+      var blob = new Blob([getFullSourceHtml()], { type: 'text/html;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'skill-intro-pc.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('skill-intro-pc.html を保存しました！');
+    } catch (err) {
+      showToast('保存に失敗しました');
+    }
+  });
+})();
+</script>
+
+</body></html>
